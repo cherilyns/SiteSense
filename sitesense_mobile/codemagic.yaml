@@ -1,0 +1,22 @@
+# Cloud compile checks. This workflow DOES NOT produce an installable iPhone app.
+# Follow README.md for Apple signing and TestFlight setup in the Workflow Editor.
+workflows:
+  validate-ios:
+    name: Validate iPhone build (unsigned)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Install dependencies
+        script: flutter pub get
+      - name: Check code
+        script: flutter analyze
+      - name: Test
+        script: flutter test
+      - name: Compile iPhone app without signing
+        script: flutter build ios --release --no-codesign
+    artifacts:
+      - build/ios/iphoneos/Runner.app
