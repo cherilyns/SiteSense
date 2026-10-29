@@ -9,6 +9,22 @@ import 'package:share_plus/share_plus.dart';
 import 'controller.dart';
 import 'sample.dart';
 
+abstract final class AppColors {
+  static const background = Color(0xfffaf8f5);
+  static const surface = Color(0xfffffefd);
+  static const text = Color(0xff303c42);
+  static const muted = Color(0xff59686e);
+  static const primary = Color(0xff476b60);
+  static const peach = Color(0xfffbe4d9);
+  static const lavender = Color(0xffeee6fa);
+  static const mint = Color(0xffdff1e9);
+  static const temperature = Color(0xff95543d);
+  static const solar = Color(0xff735895);
+  static const wind = Color(0xff356f60);
+  static const warning = Color(0xff846022);
+  static const grid = Color(0xffe5e4e0);
+}
+
 void main() => runApp(const SiteSenseApp());
 
 class SiteSenseApp extends StatelessWidget {
@@ -19,13 +35,26 @@ class SiteSenseApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       useMaterial3: true,
-      brightness: Brightness.dark,
+      brightness: Brightness.light,
       colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xff50ddbf),
-        brightness: Brightness.dark,
+        seedColor: AppColors.primary,
+        brightness: Brightness.light,
       ),
-      scaffoldBackgroundColor: const Color(0xff0b141b),
-      cardTheme: const CardThemeData(color: Color(0xff15232d), elevation: 0),
+      scaffoldBackgroundColor: AppColors.background,
+      fontFamily: 'Roboto',
+      appBarTheme: const AppBarTheme(
+        backgroundColor: AppColors.background,
+        foregroundColor: AppColors.text,
+        surfaceTintColor: Colors.transparent,
+      ),
+      cardTheme: const CardThemeData(
+        color: AppColors.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(20)),
+        ),
+      ),
     ),
     home: const Dashboard(),
   );
@@ -139,17 +168,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
-                  Text(
-                    'YOUR FIELD, IN FOCUS',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.primary,
-                      letterSpacing: 2,
-                      fontSize: 11,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
                   const Text(
-                    'A clearer view of your environment.',
+                    'Sensor dashboard',
                     style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 16),
@@ -166,8 +186,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                                     ? Icons.science_outlined
                                     : Icons.bluetooth,
                                 color: active
-                                    ? const Color(0xff50ddbf)
-                                    : Colors.white54,
+                                    ? AppColors.wind
+                                    : AppColors.muted,
                               ),
                               const SizedBox(width: 10),
                               Expanded(child: Text(controller.message)),
@@ -211,7 +231,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                               padding: EdgeInsets.only(top: 10),
                               child: Text(
                                 'SIMULATED DATA · Demo readings are never saved as sensor history.',
-                                style: TextStyle(color: Colors.amber),
+                                style: TextStyle(color: AppColors.warning),
                               ),
                             ),
                           if (!controller.mobile && !controller.demo)
@@ -245,7 +265,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                         : '${stale ? 'Saved / stale reading' : 'Latest reading'} · ${timeLabel(sample.time)}'
                               '${age == null ? '' : ' · ${age < 0 ? 0 : age}s ago'}',
                     style: TextStyle(
-                      color: stale ? Colors.amber : Colors.white70,
+                      color: stale ? AppColors.warning : AppColors.muted,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -264,7 +284,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                             '°C',
                             2,
                             sample,
-                            Colors.orangeAccent,
+                            AppColors.temperature,
                           ),
                           metric(
                             width,
@@ -272,7 +292,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                             'W/m²',
                             3,
                             sample,
-                            Colors.amber,
+                            AppColors.solar,
                           ),
                           metric(
                             width,
@@ -280,7 +300,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                             'm/s',
                             12,
                             sample,
-                            const Color(0xff50ddbf),
+                            AppColors.wind,
                           ),
                         ],
                       );
@@ -306,13 +326,13 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   const SizedBox(height: 8),
                   const Text(
                     'Phone receive time · gaps indicate missing or invalid readings.',
-                    style: TextStyle(color: Colors.white60, fontSize: 12),
+                    style: TextStyle(color: AppColors.muted, fontSize: 12),
                   ),
                   const SizedBox(height: 12),
                   for (final spec in [
-                    (2, 'Temperature · °C', Colors.orangeAccent),
-                    (3, 'Solar irradiance · W/m²', Colors.amber),
-                    (12, 'Wind speed · m/s', const Color(0xff50ddbf)),
+                    (2, 'Temperature · °C', AppColors.temperature),
+                    (3, 'Solar irradiance · W/m²', AppColors.solar),
+                    (12, 'Wind speed · m/s', AppColors.wind),
                   ])
                     chart(visible, spec.$1, spec.$2, spec.$3),
                   const SizedBox(height: 8),
@@ -338,7 +358,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                       'Keep the app open while recording. Bluetooth works without Wi-Fi. '
                       'The latest 5,000 live points are retained on this phone; '
                       'export CSV for a longer archive. SD-card history is not downloaded.',
-                      style: TextStyle(color: Colors.white60, fontSize: 12),
+                      style: TextStyle(color: AppColors.muted, fontSize: 12),
                     ),
                   ),
                   if (!controller.demo && history.isNotEmpty)
@@ -391,12 +411,17 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       width: width,
       child: Card(
         margin: EdgeInsets.zero,
+        color: id == 2
+            ? AppColors.peach
+            : id == 3
+            ? AppColors.lavender
+            : AppColors.mint,
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: const TextStyle(color: Colors.white70)),
+              Text(title, style: const TextStyle(color: AppColors.muted)),
               const SizedBox(height: 8),
               Text(
                 value == null ? '—' : value.toStringAsFixed(id == 3 ? 0 : 2),
@@ -410,7 +435,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                 value == null
                     ? (raw == null ? 'Waiting for data' : 'Sensor: $raw')
                     : unit,
-                style: const TextStyle(color: Colors.white60),
+                style: const TextStyle(color: AppColors.muted),
               ),
             ],
           ),
@@ -454,7 +479,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   ? const Center(
                       child: Text(
                         'No valid readings in this time range.',
-                        style: TextStyle(color: Colors.white54),
+                        style: TextStyle(color: AppColors.muted),
                       ),
                     )
                   : LineChart(
@@ -483,7 +508,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                         gridData: FlGridData(
                           drawVerticalLine: false,
                           getDrawingHorizontalLine: (_) => const FlLine(
-                            color: Colors.white10,
+                            color: AppColors.grid,
                             strokeWidth: 1,
                           ),
                         ),
@@ -503,7 +528,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                                 value.toStringAsFixed(id == 3 ? 0 : 1),
                                 style: const TextStyle(
                                   fontSize: 10,
-                                  color: Colors.white54,
+                                  color: AppColors.muted,
                                 ),
                               ),
                             ),
@@ -527,7 +552,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                                   ),
                                   style: const TextStyle(
                                     fontSize: 9,
-                                    color: Colors.white54,
+                                    color: AppColors.muted,
                                   ),
                                 ),
                               ),
@@ -536,6 +561,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                         ),
                         lineTouchData: LineTouchData(
                           touchTooltipData: LineTouchTooltipData(
+                            getTooltipColor: (_) => AppColors.surface,
                             getTooltipItems: (items) => items
                                 .map(
                                   (p) => LineTooltipItem(

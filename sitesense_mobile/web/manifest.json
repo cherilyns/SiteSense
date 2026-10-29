@@ -1,11 +1,11 @@
 {
-    "name": "sitesense_mobile",
-    "short_name": "sitesense_mobile",
+    "name": "SiteSense",
+    "short_name": "SiteSense",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#faf8f5",
+    "theme_color": "#faf8f5",
+    "description": "SiteSense Bluetooth sensor readings and history.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
