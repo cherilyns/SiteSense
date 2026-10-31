@@ -23,10 +23,10 @@ backend from `SD_card_nRF`. Original projects are unchanged.
 | Anemometer red (passive reed switch) | P0.04 |
 | Anemometer black | GND |
 | DS18B20 data | P0.03 |
-| SD SCK | P0.13 |
-| SD MOSI | P0.15 |
-| SD MISO | P0.20 |
-| SD CS | P0.22 |
+| SD SCK | P0.28 (DK A2) |
+| SD MOSI | P0.29 (DK A3) |
+| SD MISO | P0.30 (DK A4) |
+| SD CS | P0.31 (DK A5) |
 
 Use common ground and the appropriate supply for each sensor. The DK GPIOs need
 3.3 V compatible signals; the solar sensor connects through the RS485 adapter.
@@ -45,8 +45,12 @@ adapter; changing pinctrl does not remove a physical connection. Keep P0.06
 connected to the debugger receiver for serial log output. Consult the hardware
 documentation for your exact DK revision before changing bridges.
 
-Rewire direction to P0.24, receiver output to P0.08, SD MISO to P0.20 and SD
-chip select to P0.22. UART TX P0.26, SD SCK P0.13 and SD MOSI P0.15 are unchanged.
+Solar direction remains P0.24, receiver output P0.08, and UART TX P0.26.
+For the current SD pin test, connect SCK to P0.28 (A2), MOSI to P0.29 (A3),
+MISO to P0.30 (A4), and CS to P0.31 (A5). All four SD signals moved from
+P1.00/P1.02/P0.20/P0.22. I2C1 is disabled so it does not claim P0.30/P0.31.
+These connections target the nRF52840 DK; confirm pin availability before using
+an E73 module. Connect power according to the SD breakout's specifications.
 The schematic's P0.17 card-detect input is not used by this application; insert
 the card before boot as before. This remains a DK build configuration; a final
 E73 build also needs its board, clock and regulator settings verified.

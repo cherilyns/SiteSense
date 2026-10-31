@@ -190,3 +190,21 @@ are idempotent. Advance by the bytes actually received. Empty data means EOF;
 ATT errors indicate failures. Trailing incomplete CSV rows are ignored. All FAT
 operations are serialized with a mutex. Firmware/app builds do not substitute
 for testing with the physical SD card and phone.
+
+
+## Current SD wiring test: all four signals moved
+
+For the current DK firmware, power off before moving the SD signal wires:
+
+| SD module | Nordic GPIO | DK Arduino label |
+| --- | --- | --- |
+| SCK / CLK | P0.28 | A2 |
+| MOSI / DI | P0.29 | A3 |
+| MISO / DO | P0.30 | A4 |
+| CS / SS | P0.31 | A5 |
+| GND | GND | GND |
+
+VCC depends on the breakout module; this change does not select a supply voltage.
+Both active and sleep pinctrl states use the new mapping. Rebuild and flash
+`build_ble` after rewiring. SD debug logging remains enabled. This pin change
+cannot repair an unreadable card or incorrect module power.

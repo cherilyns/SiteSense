@@ -19,7 +19,7 @@ class SensorController extends ChangeNotifier {
   StreamSubscription<DiscoveredDevice>? _scan;
   StreamSubscription<ConnectionStateUpdate>? _connection;
   StreamSubscription<List<int>>? _notifications;
-  Timer? _poll, _scanDeadline, _demoTimer;
+  Timer? _poll, _scanDeadline, _demoTimer, _connectDeadline;
   final devices = <String, DiscoveredDevice>{};
   final _saved = <Sample>[];
   final _simulated = <Sample>[];
@@ -200,6 +200,17 @@ class SensorController extends ChangeNotifier {
     message =
         'Connecting to ${device.name.isEmpty ? 'SiteSense' : device.name}…';
     _update();
+    // Bound the UI's connecting state even if the native connection stream stalls.
+    _connectDeadline = Timer(const Duration(seconds: 20), () {
+      if (generation != _generation || connected) return;
+      unawaited(
+        disconnect(
+          reason:
+              'Connection timed out. Close nRF Connect and other Bluetooth apps, '
+              'restart the node, then scan again.',
+        ),
+      );
+    });
     _connection = radio
         .connectToDevice(
           id: device.id,
@@ -212,6 +223,7 @@ class SensorController extends ChangeNotifier {
           (state) {
             if (generation != _generation) return;
             if (state.connectionState == DeviceConnectionState.connected) {
+              _connectDeadline?.cancel();
               connected = true;
               message = 'Connected · reading sensors…';
               _update();
@@ -317,6 +329,9 @@ class SensorController extends ChangeNotifier {
 
   Future<void> disconnect({String? reason}) async {
     _generation++;
+    _connectDeadline?.cancel();
+    message =
+        reason ?? 'Disconnected. Connect to read history from the SD card.';
     loadingHistory = false;
     _saved.clear();
     historyFrom = null;
@@ -331,6 +346,7 @@ class SensorController extends ChangeNotifier {
     demo = false;
     _demoTimer?.cancel();
     _poll?.cancel();
+    _update();
     await _stopScan();
     await _notifications?.cancel();
     _notifications = null;
