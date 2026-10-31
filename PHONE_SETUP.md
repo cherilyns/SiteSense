@@ -186,7 +186,9 @@ searches. After synchronization, timestamps continue for the rest of that boot.
 BLE characteristic 13 (`4730000d-1027-4000-8000-536974655365`) accepts UTF-8 writes
 with response: `T<unix milliseconds>` to set the clock, or `R<byte offset>` to
 snapshot up to 160 bytes of HISTORY.CSV. Read returns that snapshot; repeat reads
-are idempotent. Advance by the bytes actually received. Empty data means EOF;
+are idempotent. A single byte `0x01` means the SD worker is still reading: retry
+the read without advancing the file offset. The app waits up to 10 seconds.
+Advance only by actual CSV data bytes received. Empty data means EOF;
 ATT errors indicate failures. Trailing incomplete CSV rows are ignored. All FAT
 operations are serialized with a mutex. Firmware/app builds do not substitute
 for testing with the physical SD card and phone.
@@ -206,5 +208,20 @@ For the current DK firmware, power off before moving the SD signal wires:
 
 VCC depends on the breakout module; this change does not select a supply voltage.
 Both active and sleep pinctrl states use the new mapping. Rebuild and flash
-`build_ble` after rewiring. SD debug logging remains enabled. This pin change
+`build_ble` after rewiring. Basic SD mount success/failure and file-open failure messages are enabled, along
+with the last write result in each sensor line. Verbose SD, disk and filesystem
+driver logs remain disabled. SD status is also available through Bluetooth. This pin change
 cannot repair an unreadable card or incorrect module power.
+
+
+## Bluetooth connection stack-overflow correction
+
+The crash thread at `0x20002800` in the previous image was `bt_workq`; fault
+address `0x20004e78` lay in the guard before its RX stack. The receive stack is
+now explicitly 4096 bytes instead of 1024. `CONFIG_INIT_STACKS` also initializes
+stack memory for debugging. SD file reads run on a separate 4096-byte worker
+stack. GATT callbacks only queue reads or copy snapshots; pending reads return
+`0x01`. In-flight results are discarded after disconnect. Update the app as well
+for pending-read handling. Live sensor reads do not require an SD card.
+The new image still needs connection, disconnect/reconnect, and SD-download
+checks on the physical board and phone; a successful build is not hardware proof.

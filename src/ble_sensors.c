@@ -1,6 +1,5 @@
 #include "ble_sensors.h"
 #include "storage.h"
-#include <stdlib.h>
 #include <zephyr/kernel.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
@@ -46,7 +45,8 @@ static ssize_t read_value(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 
 /* Clock and history use explicit, repeatable requests; reads never advance a cursor.
  * T<UTC milliseconds> synchronizes this boot. R<byte offset> snapshots up to 160
- * bytes from HISTORY.CSV. Empty data means EOF; ATT errors mean storage failure.
+ * bytes from HISTORY.CSV. A single 0x01 means pending: repeat the read.
+ * Empty data means EOF; ATT errors mean storage failure.
  */
 static int64_t clock_offset;
 static bool clock_set;
@@ -54,6 +54,37 @@ K_MUTEX_DEFINE(clock_lock);
 static uint8_t history_chunk[160];
 static uint16_t history_length;
 static bool history_valid;
+static bool history_busy;
+static size_t history_offset;
+static uint32_t history_generation, history_request_generation;
+static struct k_spinlock history_lock;
+K_SEM_DEFINE(history_request, 0, 1);
+
+/* FAT calls execute on a dedicated stack, never on the Bluetooth RX stack. */
+static void history_thread(void *a, void *b, void *c)
+{
+    ARG_UNUSED(a); ARG_UNUSED(b); ARG_UNUSED(c);
+    uint8_t chunk[sizeof(history_chunk)];
+    while (1) {
+        k_sem_take(&history_request, K_FOREVER);
+        k_spinlock_key_t key = k_spin_lock(&history_lock);
+        size_t offset = history_offset;
+        uint32_t generation = history_request_generation;
+        k_spin_unlock(&history_lock, key);
+        int count = Storage_Read("HISTORY.CSV", offset, chunk, sizeof(chunk));
+        key = k_spin_lock(&history_lock);
+        if (generation == history_generation) {
+            history_valid = count >= 0;
+            if (count >= 0) {
+                memcpy(history_chunk, chunk, count);
+                history_length = count;
+            }
+        }
+        history_busy = false;
+        k_spin_unlock(&history_lock, key);
+    }
+}
+K_THREAD_DEFINE(sd_history_thread, 4096, history_thread, NULL, NULL, NULL, 7, 0, 0);
 
 int64_t ble_sensors_unix_ms(void)
 {
@@ -66,34 +97,53 @@ int64_t ble_sensors_unix_ms(void)
 static ssize_t read_history(struct bt_conn *conn, const struct bt_gatt_attr *attr,
                             void *buf, uint16_t len, uint16_t offset)
 {
-    if (!history_valid) return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
-    return bt_gatt_attr_read(conn, attr, buf, len, offset, history_chunk, history_length);
+    uint8_t snapshot[sizeof(history_chunk)];
+    k_spinlock_key_t key = k_spin_lock(&history_lock);
+    bool busy = history_busy;
+    bool valid = history_valid;
+    uint16_t size = history_length;
+    if (valid && !busy) memcpy(snapshot, history_chunk, size);
+    k_spin_unlock(&history_lock, key);
+    /* 0x01 is outside the CSV alphabet: pending is distinct from EOF/failure. */
+    if (busy) {
+        const uint8_t pending = 1;
+        return bt_gatt_attr_read(conn, attr, buf, len, offset, &pending, 1);
+    }
+    if (!valid) return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
+    return bt_gatt_attr_read(conn, attr, buf, len, offset, snapshot, size);
 }
 
 static ssize_t write_history(struct bt_conn *conn, const struct bt_gatt_attr *attr,
                              const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
 {
-    ARG_UNUSED(conn); ARG_UNUSED(attr); ARG_UNUSED(flags);
+    ARG_UNUSED(conn); ARG_UNUSED(attr);
+    if (flags & BT_GATT_WRITE_FLAG_PREPARE) return BT_GATT_ERR(BT_ATT_ERR_NOT_SUPPORTED);
     if (offset || len < 2 || len > 20) return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
-    char command[21];
-    memcpy(command, buf, len);
-    command[len] = 0;
-    for (uint16_t i = 1; i < len; ++i)
+    const uint8_t *command = buf;
+    uint64_t value = 0;
+    for (uint16_t i = 1; i < len; ++i) {
         if (command[i] < '0' || command[i] > '9') return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
-    char *end;
-    unsigned long long value = strtoull(command + 1, &end, 10);
-    if (*end) return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+        uint8_t digit = command[i] - '0';
+        if (value > (UINT64_MAX - digit) / 10) return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+        value = value * 10 + digit;
+    }
     if (command[0] == 'T' && value >= 1577836800000ULL && value <= 4102444800000ULL) {
         k_mutex_lock(&clock_lock, K_FOREVER);
         clock_offset = (int64_t)value - k_uptime_get();
         clock_set = true;
         k_mutex_unlock(&clock_lock);
     } else if (command[0] == 'R' && value <= INT32_MAX) {
+        k_spinlock_key_t key = k_spin_lock(&history_lock);
+        if (history_busy) {
+            k_spin_unlock(&history_lock, key);
+            return BT_GATT_ERR(BT_ATT_ERR_PROCEDURE_IN_PROGRESS);
+        }
         history_valid = false;
-        int count = Storage_Read("HISTORY.CSV", (size_t)value, history_chunk, sizeof(history_chunk));
-        if (count < 0) return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
-        history_length = count;
-        history_valid = true;
+        history_busy = true;
+        history_offset = (size_t)value;
+        history_request_generation = history_generation;
+        k_spin_unlock(&history_lock, key);
+        k_sem_give(&history_request);
     } else return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
     return len;
 }
@@ -153,7 +203,10 @@ static void connected(struct bt_conn *conn, uint8_t err)
 static void disconnected(struct bt_conn *conn, uint8_t reason)
 {
     ARG_UNUSED(conn);
+    k_spinlock_key_t key = k_spin_lock(&history_lock);
+    history_generation++;
     history_valid = false;
+    k_spin_unlock(&history_lock, key);
     printk("BLE disconnected: %u\n", reason);
 }
 

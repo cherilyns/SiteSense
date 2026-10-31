@@ -70,7 +70,7 @@ static void wind_sample(SensorData *sample)
 
 int main(void)
 {
-    printk("Renewable node: solar + temperature + reed anemometer + SD logging\n");
+    printk("Renewable node: solar + temperature + reed anemometer\n");
     int ble_status = ble_sensors_init();
     if (ble_status) printk("BLE initialization failed: %d; sensor logging continues\n", ble_status);
     int wind_status = wind_init();

@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 
 import 'sample.dart';
+import 'sd_transfer.dart';
 
 Uuid sensorUuid(int id) => Uuid.parse(
   '${(0x47300000 + id).toRadixString(16)}-1027-4000-8000-536974655365',
@@ -69,9 +70,10 @@ class SensorController extends ChangeNotifier {
               value: utf8.encode('R$offset'),
             )
             .timeout(const Duration(seconds: 10));
-        final bytes = await radio
-            .readCharacteristic(characteristic(13))
-            .timeout(const Duration(seconds: 10));
+        final bytes = await readSdChunk(
+          () => radio.readCharacteristic(characteristic(13)),
+          isCurrent: () => generation == _generation,
+        );
         if (generation != _generation) return;
         if (bytes.isEmpty) break;
         offset += bytes.length;

@@ -1,8 +1,8 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/fs/fs.h>
-#include <zephyr/storage/disk_access.h>
 #include <zephyr/sys/printk.h>
+#include <zephyr/storage/disk_access.h>
 
 #include <ff.h>
 #include <stdio.h>
@@ -99,7 +99,7 @@ static bool storage_append(const char *filename,
         FS_O_CREATE | FS_O_WRITE | FS_O_APPEND);
 
     if (ret != 0) {
-        printk("Open failed: %d\n", ret);
+        printk("SD open failed: %d\n", ret);
         return false;
     }
 
