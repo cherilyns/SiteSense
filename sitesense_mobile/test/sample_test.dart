@@ -2,6 +2,29 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sitesense_mobile/sample.dart';
 
 void main() {
+  test('SD CSV maps the saved timestamp, statuses and all sensor fields', () {
+    final sample = parseSdRecord(
+      '1793404800000,60000,650,-0.062500,0,0,25,60000,0.417,0.278,0',
+      'node',
+    )!;
+    expect(sample.time.millisecondsSinceEpoch, 1793404800000);
+    expect(sample.time.isUtc, isTrue);
+    expect(sample.uptime, 60000);
+    expect(sample.measurement(2), -0.0625);
+    expect(sample.measurement(3), 650);
+    expect(sample.measurement(12), 0.278);
+    expect(sample.values[4], '25');
+    expect(sample.values[5], '60000');
+    expect(parseSdRecord('0,1000,,,0,-19,,,,,-19', 'node'), isNull);
+    final failed = parseSdRecord(
+      '1793404800000,60000,,,-5,-19,,,,,-19',
+      'node',
+    )!;
+    expect(failed.measurement(2), isNull);
+    expect(failed.measurement(12), isNull);
+    expect(() => parseSdRecord('broken', 'node'), throwsFormatException);
+  });
+
   final fields = <int, String>{
     1: '30000',
     2: '-0.500000',

@@ -4,12 +4,12 @@
 #include <inttypes.h>
 
 /* Separate filename avoids mixing with the original demo CSV schema. */
-#define LOG_FILE "WINDSPD.CSV"
+#define LOG_FILE "HISTORY.CSV"
 bool SDLogger_Init(void)
 {
     if (!Storage_Init()) return false;
     if (!Storage_Exists(LOG_FILE)) {
-        const char header[] = "uptime_ms,solar_irradiance_wm2,temperature_c,solar_status,temperature_status,wind_pulses,wind_window_ms,wind_frequency_hz,wind_speed_m_s,wind_status\n";
+        const char header[] = "unix_ms,uptime_ms,solar_irradiance_wm2,temperature_c,solar_status,temperature_status,wind_pulses,wind_window_ms,wind_frequency_hz,wind_speed_m_s,wind_status\n";
         return Storage_Append(LOG_FILE, header, sizeof(header) - 1);
     }
     return true;
@@ -35,7 +35,7 @@ bool SDLogger_AppendLine(const SensorData *data)
     } else {
         snprintf(wind, sizeof(wind), ",,,");
     }
-    int n = snprintf(line, sizeof(line), "%" PRId64 ",%s,%s,%d,%d,%s,%d\n",
-                     data->uptime_ms, solar, temp, data->solar_status, data->temperature_status, wind, data->wind_status);
+    int n = snprintf(line, sizeof(line), "%" PRId64 ",%" PRId64 ",%s,%s,%d,%d,%s,%d\n",
+                     data->unix_ms, data->uptime_ms, solar, temp, data->solar_status, data->temperature_status, wind, data->wind_status);
     return n > 0 && (size_t)n < sizeof(line) && Storage_Append(LOG_FILE, line, n);
 }

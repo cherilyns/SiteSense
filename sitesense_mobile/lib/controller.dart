@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:device_info_plus/device_info_plus.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'sample.dart';
 
@@ -24,15 +23,15 @@ class SensorController extends ChangeNotifier {
   final devices = <String, DiscoveredDevice>{};
   final _saved = <Sample>[];
   final _simulated = <Sample>[];
-  SharedPreferences? _preferences;
-  Future<void> _writes = Future.value();
   bool scanning = false, connected = false, demo = false, _reading = false;
   bool _disposed = false;
   int _generation = 0;
   String message = 'Connect to your nearby SiteSense node.';
   String? deviceId;
   Sample? latest;
-  static const storageKey = 'sitesense_readings_v1';
+  bool loadingHistory = false;
+  DateTime? historyFrom, historyTo;
+  int undatedRecords = 0;
   List<Sample> get history => List.unmodifiable(demo ? _simulated : _saved);
   bool get mobile =>
       !kIsWeb &&
@@ -40,19 +39,85 @@ class SensorController extends ChangeNotifier {
           defaultTargetPlatform == TargetPlatform.android);
 
   Future<void> initialize() async {
+    _update();
+  }
+
+  Future<void> loadHistory({DateTime? from, DateTime? to}) async {
+    if (!connected || demo || loadingHistory) return;
+    final end = to ?? DateTime.now();
+    final start = from ?? end.subtract(const Duration(hours: 24));
+    if (!start.isBefore(end)) {
+      message = 'Choose an end date after the start date.';
+      _update();
+      return;
+    }
+    loadingHistory = true;
+    final generation = _generation;
+    final id = deviceId!;
+    final rows = <Sample>[];
+    var skipped = 0, offset = 0;
+    var pending = '';
+    message = 'Reading history from SD card…';
+    _update();
     try {
-      _preferences = await SharedPreferences.getInstance();
-      final raw = _preferences!.getString(storageKey);
-      if (raw != null) {
-        for (final row in jsonDecode(raw) as List) {
-          _saved.add(Sample.fromJson(Map<String, dynamic>.from(row as Map)));
+      // Read a stable chunk by explicit offset, so ATT long reads and retries
+      // cannot accidentally skip bytes. Filter timestamps in UTC, end exclusive.
+      while (generation == _generation) {
+        await radio
+            .writeCharacteristicWithResponse(
+              characteristic(13),
+              value: utf8.encode('R$offset'),
+            )
+            .timeout(const Duration(seconds: 10));
+        final bytes = await radio
+            .readCharacteristic(characteristic(13))
+            .timeout(const Duration(seconds: 10));
+        if (generation != _generation) return;
+        if (bytes.isEmpty) break;
+        offset += bytes.length;
+        pending += ascii.decode(bytes);
+        final lines = pending.split('\n');
+        pending = lines.removeLast();
+        if (pending.length > 512) {
+          throw const FormatException('Invalid SD record');
+        }
+        for (final line in lines) {
+          if (line.startsWith('unix_ms,')) continue;
+          final sample = parseSdRecord(line, id);
+          if (sample == null) {
+            skipped++;
+            continue;
+          }
+          if (!sample.time.isBefore(start) && sample.time.isBefore(end)) {
+            rows.add(sample);
+          }
+        }
+        if (offset % 16000 == 0) {
+          message = 'Reading SD card… $offset bytes';
+          _update();
         }
       }
-      if (_saved.length > 5000) _saved.removeRange(0, _saved.length - 5000);
-    } catch (_) {
-      message = 'Saved history could not be loaded. Live readings are still available.';
+      if (generation != _generation) return;
+      rows.sort((a, b) => a.time.compareTo(b.time));
+      _saved
+        ..clear()
+        ..addAll(rows);
+      historyFrom = start;
+      historyTo = end;
+      undatedRecords = skipped;
+      message =
+          '${rows.length} SD records loaded. '
+          '$skipped undated records excluded.';
+    } catch (error) {
+      if (generation != _generation) return;
+      message =
+          'SD history unavailable: $error. Check the SD card and update node firmware.';
+    } finally {
+      if (generation == _generation) {
+        loadingHistory = false;
+        _update();
+      }
     }
-    _update();
   }
 
   void _update() {
@@ -139,7 +204,7 @@ class SensorController extends ChangeNotifier {
         .connectToDevice(
           id: device.id,
           servicesWithCharacteristicsToDiscover: {
-            sensorUuid(0): List.generate(12, (i) => sensorUuid(i + 1)),
+            sensorUuid(0): List.generate(13, (i) => sensorUuid(i + 1)),
           },
           connectionTimeout: const Duration(seconds: 15),
         )
@@ -191,10 +256,23 @@ class SensorController extends ChangeNotifier {
       (_) => unawaited(refresh()),
     );
     await refresh();
+    if (generation != _generation) return;
+    try {
+      await radio.writeCharacteristicWithResponse(
+        characteristic(13),
+        value: utf8.encode('T${DateTime.now().millisecondsSinceEpoch}'),
+      );
+      if (generation == _generation) await loadHistory();
+    } catch (error) {
+      if (generation == _generation) {
+        message = 'Clock/history unavailable. Update node firmware: $error';
+        _update();
+      }
+    }
   }
 
   Future<void> refresh() async {
-    if (!connected || _reading || demo) return;
+    if (!connected || _reading || demo || loadingHistory) return;
     _reading = true;
     final generation = _generation;
     final id = deviceId!;
@@ -219,9 +297,6 @@ class SensorController extends ChangeNotifier {
           if (latest?.sequence != sample.sequence ||
               latest?.uptime != sample.uptime) {
             latest = sample;
-            _saved.add(sample);
-            if (_saved.length > 5000) _saved.removeAt(0);
-            _persist();
           }
           message = 'Connected · live readings';
           _update();
@@ -240,23 +315,13 @@ class SensorController extends ChangeNotifier {
     }
   }
 
-  void _persist() {
-    final encoded = jsonEncode(_saved.map((s) => s.toJson()).toList());
-    _writes = _writes
-        .then((_) async {
-          final prefs = _preferences;
-          if (prefs == null || !await prefs.setString(storageKey, encoded)) {
-            throw Exception('Local storage unavailable');
-          }
-        })
-        .catchError((Object error) {
-          message = 'Readings received, but phone storage failed. Export CSV to keep them.';
-          _update();
-        });
-  }
-
   Future<void> disconnect({String? reason}) async {
     _generation++;
+    loadingHistory = false;
+    _saved.clear();
+    historyFrom = null;
+    historyTo = null;
+    latest = null;
     _reading = false;
     connected = false;
     if (demo) {
@@ -271,7 +336,8 @@ class SensorController extends ChangeNotifier {
     _notifications = null;
     await _connection?.cancel();
     _connection = null;
-    message = reason ?? 'Disconnected. Saved readings remain on this phone.';
+    message =
+        reason ?? 'Disconnected. Connect to read history from the SD card.';
     _update();
   }
 
@@ -312,8 +378,8 @@ class SensorController extends ChangeNotifier {
 
   Future<void> clearHistory() async {
     _saved.clear();
-    latest = null;
-    _persist();
+    historyFrom = null;
+    historyTo = null;
     _update();
   }
 

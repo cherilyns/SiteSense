@@ -33,23 +33,32 @@ in place of `..\.tools\flutter\bin\flutter.bat`.
 - Reads all 12 UTF-8 fields, subscribes to the sequence notification, and polls
   every 12 seconds as a fallback. New samples normally arrive every 10 seconds.
 - Shows temperature, solar irradiance, wind speed, all statuses, and raw fields.
-- Plots three separate charts using phone receive time, with 5-minute,
-  30-minute, and all-saved views. Tap chart points for values.
-- Stores up to 5,000 received live samples locally and exports all retained
-  fields to CSV through the phone share sheet. Use Save to Files for an offline copy.
-- Marks stale/disconnected readings and breaks chart lines at invalid samples
-  or gaps longer than 25 seconds. Invalid data is never converted to zero.
+- Reads historical records directly from the node's SD card over Bluetooth.
+  Connecting loads the last 24 hours; **Choose dates** selects an inclusive local
+  calendar date range. **Load last 24 hours** refreshes the default range.
+- Plots temperature, irradiance, and wind speed using SD recording timestamps,
+  with 5-minute, 30-minute, and all-loaded views. Tap points for values.
+- Exports the loaded history to CSV through the phone share sheet. History stays
+  only in memory; old phone-saved readings are ignored.
+- Marks stale/disconnected live readings and breaks history chart lines at invalid
+  samples or gaps longer than 90 seconds. Invalid data is never converted to zero.
 - Reconnects when you choose Find SiteSense and select the node again.
 
-This is a foreground prototype: keep the app open and the phone awake while
-recording. Background recording and automatic reconnection are not implemented.
-The app can miss cycles while paused or disconnected. There is no SD-card history
-download, and the phone does not fill missing readings with made-up values.
-Local history is a convenience cache; export important sessions to CSV.
+The node logs immediately after startup, then every minute, even without the app.
+Live BLE measurements remain every 10 seconds. Update the firmware as well as the
+app: SD download requires characteristic 13 and the new `HISTORY.CSV` format.
+Existing `WINDSPD.CSV` files are preserved but lack calendar timestamps and are
+excluded from date queries.
 
-Each CSV includes a device identifier and UTC receive time. The chart uses the
-phone's local time. Device uptime is also preserved; it is not a calendar date.
-Charts show the currently selected node. CSV export includes all retained nodes.
+Connecting synchronizes the node clock from the phone. Connect once after every
+node reboot; records logged before that synchronization are undated and excluded
+from date searches. The node keeps time while powered after synchronization.
+Downloads scan the whole SD history file and filter the requested range in the
+app, so large files can take time. Keep the app open during download. A failed
+download keeps the previous result; disconnecting clears downloaded history.
+
+Each exported CSV includes a device identifier and UTC recording time. Charts
+use local time. Exports include the loaded range for the connected node.
 
 ## 3. Install on your iPhone from Windows
 
@@ -99,7 +108,7 @@ be renewed; this is a prototype distribution route, not permanent deployment.
 6. Turn off Wi-Fi and cellular data while leaving Bluetooth enabled; verify live updates.
 7. Warm the temperature sensor, turn the wind cups, and change sunlight to verify
    each measurement. Check SD status and sensor error fields if values are invalid.
-8. Export CSV, disconnect, and restart the app to verify retained phone history.
+8. Choose a date range and export CSV. Disconnect and reconnect to verify that history is downloaded again from SD.
 
 On Android, install a debug APK after configuring the Android SDK, or run with
 `flutter run` on a USB-connected Android phone. Android 12+ asks for Nearby Devices;

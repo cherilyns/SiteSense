@@ -69,7 +69,7 @@ class Dashboard extends StatefulWidget {
 class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   final controller = SensorController();
   Timer? clock;
-  int minutes = 5;
+  int minutes = 0;
   @override
   void initState() {
     super.initState();
@@ -194,6 +194,63 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                             ],
                           ),
                           const SizedBox(height: 12),
+                          if (!controller.demo) ...[
+                            Text(
+                              controller.historyFrom == null
+                                  ? 'Default: last 24 hours'
+                                  : '${controller.historyFrom!.toLocal()} to ${controller.historyTo!.toLocal()}',
+                            ),
+                            Wrap(
+                              spacing: 8,
+                              children: [
+                                FilledButton.tonal(
+                                  onPressed:
+                                      !controller.connected ||
+                                          controller.loadingHistory
+                                      ? null
+                                      : () => controller.loadHistory(),
+                                  child: Text(
+                                    controller.loadingHistory
+                                        ? 'Reading SD…'
+                                        : 'Load last 24 hours',
+                                  ),
+                                ),
+                                OutlinedButton(
+                                  onPressed:
+                                      !controller.connected ||
+                                          controller.loadingHistory
+                                      ? null
+                                      : () async {
+                                          final now = DateTime.now();
+                                          final range =
+                                              await showDateRangePicker(
+                                                context: context,
+                                                firstDate: DateTime(2020),
+                                                lastDate: now,
+                                                initialDateRange: DateTimeRange(
+                                                  start: now.subtract(
+                                                    const Duration(days: 1),
+                                                  ),
+                                                  end: now,
+                                                ),
+                                              );
+                                          if (range == null || !mounted) return;
+                                          final end = range.end;
+                                          await controller.loadHistory(
+                                            from: range.start,
+                                            to: DateTime(
+                                              end.year,
+                                              end.month,
+                                              end.day + 1,
+                                            ),
+                                          );
+                                        },
+                                  child: const Text('Choose dates'),
+                                ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: 8),
                           Wrap(
                             spacing: 10,
                             runSpacing: 8,
@@ -317,7 +374,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     children: [
                       for (final m in [5, 30, 0])
                         ChoiceChip(
-                          label: Text(m == 0 ? 'All saved' : '$m min'),
+                          label: Text(m == 0 ? 'All loaded' : '$m min'),
                           selected: minutes == m,
                           onSelected: (_) => setState(() => minutes = m),
                         ),
@@ -325,7 +382,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Phone receive time · gaps indicate missing or invalid readings.',
+                    'SD recording time · gaps indicate missing or invalid readings.',
                     style: TextStyle(color: AppColors.muted, fontSize: 12),
                   ),
                   const SizedBox(height: 12),
@@ -340,7 +397,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     child: ExpansionTile(
                       title: const Text('All sensor fields'),
                       subtitle: Text(
-                        'SD: ${sample?.values[10] ?? '—'} · ${history.length} points stored',
+                        'SD: ${sample?.values[10] ?? '—'} · ${history.length} SD points loaded',
                       ),
                       children: [
                         for (final field in fieldNames.entries)
@@ -355,9 +412,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 16),
                     child: Text(
-                      'Keep the app open while recording. Bluetooth works without Wi-Fi. '
-                      'The latest 5,000 live points are retained on this phone; '
-                      'export CSV for a longer archive. SD-card history is not downloaded.',
+                      'The node logs to SD every minute without a phone connection. '
+                      'History is downloaded from SD and kept only in memory. '
+                      'Connect once after each node restart to set its clock. '
+                      'Undated records are excluded from date searches.',
                       style: TextStyle(color: AppColors.muted, fontSize: 12),
                     ),
                   ),
@@ -367,9 +425,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                         final clear = await showDialog<bool>(
                           context: context,
                           builder: (context) => AlertDialog(
-                            title: const Text('Delete saved phone readings?'),
+                            title: const Text('Clear downloaded history?'),
                             content: const Text(
-                              'Export a CSV first if you want to keep them. '
+                              'This clears the current download from memory. '
                               'This does not affect the node’s SD card.',
                             ),
                             actions: [
@@ -386,7 +444,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                         );
                         if (clear == true) await controller.clearHistory();
                       },
-                      child: const Text('Clear phone history'),
+                      child: const Text('Clear downloaded history'),
                     ),
                 ],
               ),
@@ -450,7 +508,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     DateTime? previous;
     for (final s in samples) {
       final value = s.measurement(id);
-      if (previous != null && s.time.difference(previous).inSeconds > 25) {
+      if (previous != null &&
+          s.time.difference(previous).inSeconds > (controller.demo ? 25 : 90)) {
         spots.add(FlSpot.nullSpot);
       }
       spots.add(

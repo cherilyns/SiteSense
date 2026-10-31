@@ -10,6 +10,7 @@
 #include "ble_sensors.h"
 
 #define SAMPLE_INTERVAL_MS 10000
+#define LOG_INTERVAL_MS 60000
 static const struct device *const temperature_sensor =
     DEVICE_DT_GET(DT_ALIAS(temperature_sensor));
 
@@ -76,10 +77,12 @@ int main(void)
     int solar_status = solar_init();
     bool solar_usable = solar_status == 0;
     bool sd_ready = SDLogger_Init();
+    int64_t next_log_ms = 0;
+    bool saved = false;
     k_sleep(K_SECONDS(2));
     while (1) {
         int64_t start = k_uptime_get();
-        SensorData sample = {.uptime_ms = start};
+        SensorData sample = {.uptime_ms = start, .unix_ms = ble_sensors_unix_ms()};
         sample.wind_status = wind_status;
         if (!wind_status) wind_sample(&sample);
         sample.solar_status = solar_usable ? solar_read(&sample.solar_irradiance) : solar_status;
@@ -100,8 +103,12 @@ int main(void)
             }
         }
         
-        if (!sd_ready) sd_ready = SDLogger_Init();
-        bool saved = sd_ready && SDLogger_AppendLine(&sample);
+        if (start >= next_log_ms) {
+            if (!sd_ready) sd_ready = SDLogger_Init();
+            saved = sd_ready && SDLogger_AppendLine(&sample);
+            if (!saved) sd_ready = false;
+            next_log_ms = start + LOG_INTERVAL_MS;
+        }
         ble_sensors_update(&sample, saved);
         printk("Time=%lld ms solar_status=%d temperature_status=%d wind_status=%d wind_pulses=%u wind_mHz=%llu wind_m_s=%llu.%03llu SD=%s\n",
                (long long)sample.uptime_ms, sample.solar_status,
@@ -109,7 +116,6 @@ int main(void)
                (unsigned long long)sample.wind_frequency_millihz,
                (unsigned long long)(sample.wind_speed_mm_s / 1000),
                (unsigned long long)(sample.wind_speed_mm_s % 1000), saved ? "saved" : "FAILED");
-        if (!saved) sd_ready = false;
         int64_t remaining = SAMPLE_INTERVAL_MS - (k_uptime_get() - start);
         if (remaining > 0) k_sleep(K_MSEC(remaining));
     }

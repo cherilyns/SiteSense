@@ -1,4 +1,6 @@
 #include "ble_sensors.h"
+#include "storage.h"
+#include <stdlib.h>
 #include <zephyr/kernel.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
@@ -42,6 +44,60 @@ static ssize_t read_value(struct bt_conn *conn, const struct bt_gatt_attr *attr,
     return bt_gatt_attr_read(conn, attr, buf, len, offset, snapshot, strlen(snapshot));
 }
 
+/* Clock and history use explicit, repeatable requests; reads never advance a cursor.
+ * T<UTC milliseconds> synchronizes this boot. R<byte offset> snapshots up to 160
+ * bytes from HISTORY.CSV. Empty data means EOF; ATT errors mean storage failure.
+ */
+static int64_t clock_offset;
+static bool clock_set;
+K_MUTEX_DEFINE(clock_lock);
+static uint8_t history_chunk[160];
+static uint16_t history_length;
+static bool history_valid;
+
+int64_t ble_sensors_unix_ms(void)
+{
+    k_mutex_lock(&clock_lock, K_FOREVER);
+    int64_t result = clock_set ? k_uptime_get() + clock_offset : 0;
+    k_mutex_unlock(&clock_lock);
+    return result;
+}
+
+static ssize_t read_history(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+                            void *buf, uint16_t len, uint16_t offset)
+{
+    if (!history_valid) return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
+    return bt_gatt_attr_read(conn, attr, buf, len, offset, history_chunk, history_length);
+}
+
+static ssize_t write_history(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+                             const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+{
+    ARG_UNUSED(conn); ARG_UNUSED(attr); ARG_UNUSED(flags);
+    if (offset || len < 2 || len > 20) return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+    char command[21];
+    memcpy(command, buf, len);
+    command[len] = 0;
+    for (uint16_t i = 1; i < len; ++i)
+        if (command[i] < '0' || command[i] > '9') return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+    char *end;
+    unsigned long long value = strtoull(command + 1, &end, 10);
+    if (*end) return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+    if (command[0] == 'T' && value >= 1577836800000ULL && value <= 4102444800000ULL) {
+        k_mutex_lock(&clock_lock, K_FOREVER);
+        clock_offset = (int64_t)value - k_uptime_get();
+        clock_set = true;
+        k_mutex_unlock(&clock_lock);
+    } else if (command[0] == 'R' && value <= INT32_MAX) {
+        history_valid = false;
+        int count = Storage_Read("HISTORY.CSV", (size_t)value, history_chunk, sizeof(history_chunk));
+        if (count < 0) return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
+        history_length = count;
+        history_valid = true;
+    } else return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+    return len;
+}
+
 /* Four attributes per measurement: declaration, value, subscription, description. */
 #define MEASUREMENT(id, index, description) \
     BT_GATT_CHARACTERISTIC(SENSOR_UUID(id), BT_GATT_CHRC_READ | BT_GATT_CHRC_NOTIFY, \
@@ -62,7 +118,10 @@ BT_GATT_SERVICE_DEFINE(sensor_service,
     MEASUREMENT(9, 8, "Wind status (0=OK)"),
     MEASUREMENT(10, 9, "SD last write"),
     MEASUREMENT(11, 10, "Sample sequence"),
-    MEASUREMENT(12, 11, "Wind speed (m/s)")
+    MEASUREMENT(12, 11, "Wind speed (m/s)"),
+    BT_GATT_CHARACTERISTIC(SENSOR_UUID(13), BT_GATT_CHRC_READ | BT_GATT_CHRC_WRITE,
+                           BT_GATT_PERM_READ | BT_GATT_PERM_WRITE,
+                           read_history, write_history, NULL)
 );
 
 static const struct bt_data advertising[] = {
@@ -94,6 +153,7 @@ static void connected(struct bt_conn *conn, uint8_t err)
 static void disconnected(struct bt_conn *conn, uint8_t reason)
 {
     ARG_UNUSED(conn);
+    history_valid = false;
     printk("BLE disconnected: %u\n", reason);
 }
 

@@ -67,7 +67,7 @@ bool stableSnapshot(
 String samplesCsv(List<Sample> samples) {
   String cell(String value) => '"${value.replaceAll('"', '""')}"';
   return [
-    ['received_at_utc', 'device', ...fieldNames.values].map(cell).join(','),
+    ['recorded_at_utc', 'device', ...fieldNames.values].map(cell).join(','),
     ...samples.map(
       (s) => [
         s.time.toUtc().toIso8601String(),
@@ -76,4 +76,33 @@ String samplesCsv(List<Sample> samples) {
       ].map(cell).join(','),
     ),
   ].join('\r\n');
+}
+
+// HISTORY.CSV uses UTC milliseconds; zero means the node had no clock yet.
+Sample? parseSdRecord(String line, String device) {
+  final f = line.trim().split(',');
+  if (f.length != 11) throw const FormatException('Invalid SD record');
+  final timestamp = int.tryParse(f[0]);
+  if (timestamp == null || timestamp < 0) {
+    throw const FormatException('Invalid SD timestamp');
+  }
+  if (timestamp == 0) return null;
+  return Sample(
+    DateTime.fromMillisecondsSinceEpoch(timestamp, isUtc: true),
+    device,
+    {
+      1: f[1],
+      2: f[3],
+      3: f[2],
+      4: f[6],
+      5: f[7],
+      6: f[8],
+      7: f[4],
+      8: f[5],
+      9: f[10],
+      10: 'SAVED',
+      11: '',
+      12: f[9],
+    },
+  );
 }

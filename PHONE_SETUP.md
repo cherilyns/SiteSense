@@ -148,8 +148,8 @@ historical transfer protocol.
   GATT cache if the app offers that option, and reconnect.
 - Serial console messages include BLE advertising, connections, and errors.
 
-The phone shows current measurements, not all historical rows on microSD. Reading
-past files wirelessly would require an additional transfer feature. Battery and
+nRF Connect shows current measurements in its characteristic list. For dated SD
+history use the SiteSense app and the transfer feature documented below. Battery and
 solar supply voltages are not available because the existing firmware does not
 measure them. The phone interface is nRF Connect's characteristic list.
 
@@ -160,3 +160,33 @@ and phone procedure can remain the same when the firmware is ported.
 This prototype exposes read-only measurements without pairing/authentication.
 
 Reference: https://github.com/nordicsemi/Android-nRF-Connect/blob/main/documentation/README.md
+
+
+## SD history and one-minute logging
+
+Live sensor sampling remains every 10 seconds. The first sample after startup is
+logged immediately, then SD writes occur every 60 seconds. New records go into
+`HISTORY.CSV`, with `unix_ms` followed by the previous WINDSPD columns. Existing
+`WINDSPD.CSV` is preserved; its uptime-only records cannot be assigned reliable
+calendar dates and are not included in calendar searches.
+
+Update both firmware and app. Connecting sets the node clock from the phone and
+automatically downloads the last 24 hours. Use **Choose dates** for a local calendar
+date range, including the entire end date, or **Load last 24 hours** to refresh.
+History is read from SD over BLE and held only in app memory; live readings and
+old phone storage are not used as history. Disconnecting clears the download.
+The app scans the SD history file and filters by UTC timestamp, so large files
+can take time to download. Export shares the loaded range.
+
+The node has no configured persistent wall clock. Connect after every restart to
+synchronize it. Logging continues while disconnected, but records before that
+boot's first clock synchronization use timestamp zero and are excluded from date
+searches. After synchronization, timestamps continue for the rest of that boot.
+
+BLE characteristic 13 (`4730000d-1027-4000-8000-536974655365`) accepts UTF-8 writes
+with response: `T<unix milliseconds>` to set the clock, or `R<byte offset>` to
+snapshot up to 160 bytes of HISTORY.CSV. Read returns that snapshot; repeat reads
+are idempotent. Advance by the bytes actually received. Empty data means EOF;
+ATT errors indicate failures. Trailing incomplete CSV rows are ignored. All FAT
+operations are serialized with a mutex. Firmware/app builds do not substitute
+for testing with the physical SD card and phone.

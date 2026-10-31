@@ -14,6 +14,7 @@
 #define MOUNT_POINT "/SD:"
 #define MAX_PATH_LENGTH 128
 
+K_MUTEX_DEFINE(storage_lock);
 static FATFS fat_fs;
 static bool ready = false;
 
@@ -39,7 +40,7 @@ static bool make_path(const char *filename,
     return n > 0 && (size_t)n < capacity;
 }
 
-bool Storage_Init(void)
+static bool storage_init(void)
 {
     if (ready) {
         return true;
@@ -57,7 +58,7 @@ bool Storage_Init(void)
     return true;
 }
 
-bool Storage_Exists(const char *filename)
+static bool storage_exists(const char *filename)
 {
     if (!ready) {
         return false;
@@ -77,7 +78,7 @@ bool Storage_Exists(const char *filename)
            entry.type == FS_DIR_ENTRY_FILE;
 }
 
-bool Storage_Append(const char *filename,
+static bool storage_append(const char *filename,
                     const char *data,
                     size_t length)
 {
@@ -116,4 +117,46 @@ bool Storage_Append(const char *filename,
     }
 
     return success;
+}
+
+/* Serialize all FAT operations between the sampling and Bluetooth threads. */
+bool Storage_Init(void)
+{
+    k_mutex_lock(&storage_lock, K_FOREVER);
+    bool result = storage_init();
+    k_mutex_unlock(&storage_lock);
+    return result;
+}
+bool Storage_Exists(const char *name)
+{
+    k_mutex_lock(&storage_lock, K_FOREVER);
+    bool result = storage_exists(name);
+    k_mutex_unlock(&storage_lock);
+    return result;
+}
+bool Storage_Append(const char *name, const char *data, size_t length)
+{
+    k_mutex_lock(&storage_lock, K_FOREVER);
+    bool result = storage_append(name, data, length);
+    k_mutex_unlock(&storage_lock);
+    return result;
+}
+int Storage_Read(const char *name, size_t offset, void *data, size_t capacity)
+{
+    k_mutex_lock(&storage_lock, K_FOREVER);
+    char path[MAX_PATH_LENGTH];
+    int result = -EIO;
+    struct fs_file_t file;
+    fs_file_t_init(&file);
+    if (ready && make_path(name, path, sizeof(path))) {
+        result = fs_open(&file, path, FS_O_READ);
+        if (!result) {
+            result = fs_seek(&file, offset, FS_SEEK_SET);
+            if (!result) result = fs_read(&file, data, capacity);
+            int close_result = fs_close(&file);
+            if (close_result && result >= 0) result = close_result;
+        }
+    }
+    k_mutex_unlock(&storage_lock);
+    return result;
 }
