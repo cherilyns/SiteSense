@@ -12,13 +12,13 @@
 
 /* All values are UTF-8 text, at most 20 bytes: works with the default ATT MTU. */
 #define VALUE_SIZE 21
-#define VALUE_COUNT 12
+#define VALUE_COUNT 16
 #define MAX_BLE_CONNECTIONS 16
 #define SENSOR_UUID(id) BT_UUID_DECLARE_128(BT_UUID_128_ENCODE(0x47300000 + (id), \
                             0x1027, 0x4000, 0x8000, 0x536974655365))
 static char values[VALUE_COUNT][VALUE_SIZE] = {
     "WAIT", "WAIT", "WAIT", "WAIT", "WAIT", "WAIT", "WAIT", "WAIT",
-    "WAIT", "WAIT", "WAIT", "WAIT"
+    "WAIT", "WAIT", "WAIT", "WAIT", "WAIT", "WAIT", "WAIT", "WAIT"
 };
 K_MUTEX_DEFINE(values_lock);
 static bool ready;
@@ -57,7 +57,7 @@ static ssize_t read_value(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 
 /* Clock and history use explicit, repeatable requests; reads never advance a cursor.
  * T<UTC milliseconds> synchronizes this boot. R<byte offset> snapshots up to 160
- * bytes from HISTORY.CSV. A single 0x01 means pending: repeat the read.
+ * bytes from POWER.CSV. A single 0x01 means pending: repeat the read.
  * Empty data means EOF; ATT errors mean storage failure.
  */
 static int64_t clock_offset;
@@ -130,7 +130,7 @@ static void history_thread(void *a, void *b, void *c)
             }
 
             int count = Storage_Read(
-                "HISTORY.CSV",
+                "POWER.CSV",
                 offset,
                 chunk,
                 sizeof(chunk)
@@ -355,6 +355,10 @@ BT_GATT_SERVICE_DEFINE(sensor_service,
     MEASUREMENT(10, 9, "SD last write"),
     MEASUREMENT(11, 10, "Sample sequence"),
     MEASUREMENT(12, 11, "Wind speed (m/s)"),
+    MEASUREMENT(14, 12, "Solar panel voltage (V)"),
+    MEASUREMENT(15, 13, "Battery voltage (V)"),
+    MEASUREMENT(16, 14, "Solar voltage status (0=OK)"),
+    MEASUREMENT(17, 15, "Battery voltage status (0=OK)"),
     BT_GATT_CHARACTERISTIC(SENSOR_UUID(13), BT_GATT_CHRC_READ | BT_GATT_CHRC_WRITE,
                            BT_GATT_PERM_READ | BT_GATT_PERM_WRITE,
                            read_history, write_history, NULL)
@@ -530,6 +534,13 @@ void ble_sensors_update(const SensorData *sample, bool sd_saved)
     snprintf(next[8], VALUE_SIZE, "%d", sample->wind_status);
     strcpy(next[9], sd_saved ? "SAVED" : "FAILED");
     snprintf(next[10], VALUE_SIZE, "%" PRIu32, ++sequence);
+    int32_t mv[] = {sample->solar_mv, sample->battery_mv};
+    int status[] = {sample->solar_voltage_status, sample->battery_voltage_status};
+    for (size_t i = 0; i < 2; ++i) {
+        if (status[i]) strcpy(next[12 + i], "INVALID");
+        else format_decimal(next[12 + i], "%ld.%03ld", (long)(mv[i] / 1000), (long)(mv[i] % 1000));
+        snprintf(next[14 + i], VALUE_SIZE, "%d", status[i]);
+    }
     k_mutex_lock(&values_lock, K_FOREVER);
     memcpy(values, next, sizeof(values));
     k_mutex_unlock(&values_lock);

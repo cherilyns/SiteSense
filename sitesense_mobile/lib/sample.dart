@@ -13,6 +13,10 @@ const fieldNames = <int, String>{
   10: 'SD last write',
   11: 'Sample sequence',
   12: 'Wind speed (m/s)',
+  14: 'Solar panel voltage (V)',
+  15: 'Battery voltage (V)',
+  16: 'Solar voltage status',
+  17: 'Battery voltage status',
 };
 
 String decodeValue(List<int> bytes) => utf8.decode(bytes).trim();
@@ -27,7 +31,7 @@ class Sample {
   int? get uptime => int.tryParse(values[1] ?? '');
 
   double? measurement(int id) {
-    final status = {2: 8, 3: 7, 12: 9}[id];
+    final status = {2: 8, 3: 7, 12: 9, 14: 16, 15: 17}[id];
     if (status != null && values[status] != '0') return null;
     final value = double.tryParse(values[id] ?? '');
     return value != null && value.isFinite ? value : null;
@@ -58,7 +62,7 @@ bool stableSnapshot(
 ) =>
     int.tryParse(beforeSequence) != null &&
     int.tryParse(beforeUptime) != null &&
-    fields.length == 12 &&
+    fields.length == fieldNames.length &&
     fields[11] == beforeSequence &&
     fields[1] == beforeUptime &&
     beforeSequence == afterSequence &&
@@ -78,10 +82,12 @@ String samplesCsv(List<Sample> samples) {
   ].join('\r\n');
 }
 
-// HISTORY.CSV uses UTC milliseconds; zero means the node had no clock yet.
+// POWER.CSV (and legacy HISTORY.CSV) uses UTC milliseconds; zero means the node had no clock yet.
 Sample? parseSdRecord(String line, String device) {
   final f = line.trim().split(',');
-  if (f.length != 11) throw const FormatException('Invalid SD record');
+  if (f.length != 11 && f.length != 15) {
+    throw const FormatException('Invalid SD record');
+  }
   final timestamp = int.tryParse(f[0]);
   if (timestamp == null || timestamp < 0) {
     throw const FormatException('Invalid SD timestamp');
@@ -103,6 +109,7 @@ Sample? parseSdRecord(String line, String device) {
       10: 'SAVED',
       11: '',
       12: f[9],
+      if (f.length == 15) ...{14: f[11], 15: f[12], 16: f[13], 17: f[14]},
     },
   );
 }

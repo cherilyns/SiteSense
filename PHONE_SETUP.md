@@ -83,7 +83,7 @@ For each characteristic you want to watch:
    multiple-down-arrow icon on Android). A plain Read retrieves only one value.
 4. Keep the app open. Updates arrive at the end of each sampling cycle, normally
    about every 10 seconds. Initial sensor/SD setup and timeouts can delay samples.
-5. Repeat for all 12 characteristics if you want every available field. On each
+5. Repeat for all 16 measurement characteristics if you want every available field. On each
    new connection, enable notifications again. You can always read the latest
    stored value immediately without waiting for the next notification.
 
@@ -225,3 +225,5 @@ stack. GATT callbacks only queue reads or copy snapshots; pending reads return
 for pending-read handling. Live sensor reads do not require an SD card.
 The new image still needs connection, disconnect/reconnect, and SD-download
 checks on the physical board and phone; a successful build is not hardware proof.
+
+PCB ver4 adds voltage UUID IDs 14 (solar V), 15 (battery V), 16 (solar voltage status), and 17 (battery voltage status). ID 13 remains history/clock; history now reads POWER.CSV. See README.md for the current PCB pin table.

@@ -359,6 +359,22 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                             sample,
                             AppColors.wind,
                           ),
+                          metric(
+                            width,
+                            'Solar panel voltage',
+                            'V',
+                            14,
+                            sample,
+                            AppColors.solar,
+                          ),
+                          metric(
+                            width,
+                            'Battery voltage',
+                            'V',
+                            15,
+                            sample,
+                            AppColors.wind,
+                          ),
                         ],
                       );
                     },
@@ -390,6 +406,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     (2, 'Temperature · °C', AppColors.temperature),
                     (3, 'Solar irradiance · W/m²', AppColors.solar),
                     (12, 'Wind speed · m/s', AppColors.wind),
+                    (14, 'Solar panel voltage / V', AppColors.solar),
+                    (15, 'Battery voltage / V', AppColors.wind),
                   ])
                     chart(visible, spec.$1, spec.$2, spec.$3),
                   const SizedBox(height: 8),

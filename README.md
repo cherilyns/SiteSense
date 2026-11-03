@@ -4,7 +4,7 @@
 
 BLE support is now included. Follow [PHONE_SETUP.md](PHONE_SETUP.md) to build,
 flash the nRF52840 DK and view all existing measurements and sensor/SD statuses
-in nRF Connect for Mobile. The device advertises as `SiteSense`; its 11 text
+in nRF Connect for Mobile. The device advertises as `SiteSense`; its 16 measurement text
 characteristics support Read and Notify. Sampling and microSD logging continue
 without a connected phone. Use `build_phone_demo.ps1 -Flash` for the new
 `build_ble` configuration. Phone/hardware acceptance remains to be performed.
@@ -23,10 +23,14 @@ backend from `SD_card_nRF`. Original projects are unchanged.
 | Anemometer red (passive reed switch) | P0.04 |
 | Anemometer black | GND |
 | DS18B20 data | P0.03 |
-| SD SCK | P0.28 (DK A2) |
-| SD MOSI | P0.29 (DK A3) |
-| SD MISO | P0.30 (DK A4) |
-| SD CS | P0.31 (DK A5) |
+| SD SCK | P0.13 |
+| SD MOSI | P0.15 |
+| SD MISO | P0.20 |
+| SD CS | P0.22 |
+| SD card detect (active low) | P0.17 |
+| Battery voltage / AIN4 | P0.28 |
+| Solar panel voltage / AIN5 | P0.29 |
+| 5 V regulator enable (active high) | P1.02 |
 
 Use common ground and the appropriate supply for each sensor. The DK GPIOs need
 3.3 V compatible signals; the solar sensor connects through the RS485 adapter.
@@ -45,15 +49,38 @@ adapter; changing pinctrl does not remove a physical connection. Keep P0.06
 connected to the debugger receiver for serial log output. Consult the hardware
 documentation for your exact DK revision before changing bridges.
 
-Solar direction remains P0.24, receiver output P0.08, and UART TX P0.26.
-For the current SD pin test, connect SCK to P0.28 (A2), MOSI to P0.29 (A3),
-MISO to P0.30 (A4), and CS to P0.31 (A5). All four SD signals moved from
-P1.00/P1.02/P0.20/P0.22. I2C1 is disabled so it does not claim P0.30/P0.31.
-These connections target the nRF52840 DK; confirm pin availability before using
-an E73 module. Connect power according to the SD breakout's specifications.
-The schematic's P0.17 card-detect input is not used by this application; insert
-the card before boot as before. This remains a DK build configuration; a final
-E73 build also needs its board, clock and regulator settings verified.
+Pin assignments were checked against both the ver4 schematic netlist and PCB
+U4 footprint. SD card detect is now passed to the SPI SDHC driver. Insert the
+card before boot; live removal/reinsertion and automatic remount are not implemented.
+On a DK, also wire P0.17 to the socket detect switch (or ground it for a breakout
+without one), because an open detect input reports no card.
+
+The three new signals are implemented in `src/power_monitor.c`. P1.02 is driven
+high at startup and kept high, with 100 ms settling before sensor initialization.
+Battery and solar use 12-bit SAADC with internal 0.6 V reference, gain 1/6,
+40 us acquisition, offset calibration and 16x oversampling. Conversion uses:
+
+- Battery mV = ADC input mV * (150000 + 100000) / 100000.
+- Solar mV = ADC input mV * (270000 + 30100) / 30100.
+
+The app displays source voltages in V, with independent error statuses, history
+plots and CSV export. Irradiance is still a separate Modbus measurement.
+New BLE IDs 14/15 are solar/battery voltage; 16/17 are their statuses. ID 13
+remains the history/clock endpoint. Update firmware and phone app together.
+
+New records go to `POWER.CSV`, which includes four appended voltage/status
+columns. Existing `HISTORY.CSV` remains on the card, but the history endpoint now
+serves `POWER.CSV`. The phone parser supports both old 11-column and new 15-column
+records. Failed ADC measurements are blank in CSV and INVALID over BLE.
+
+Other MCU application nets (temperature P0.03, wind P0.04, RS485 P0.08/P0.24/P0.26)
+already match the PCB. P1.00/SWO and SWD are debugger signals; no sensor driver is
+needed. P0.18 is reset, and P0.00/P0.01 are the low-frequency crystal pins.
+No further connected application GPIO was found in the ver4 netlist. This checks
+net assignments, not PCB routing, component assembly, or electrical operation.
+The build still targets the nRF52840 DK; E73 clock, reset and regulator board
+configuration must be verified on the assembled board. UART console P0.06 is
+unconnected on this PCB, so a serial terminal will not receive it without a wire.
 
 ## Build and run
 
@@ -70,18 +97,18 @@ Console output uses the board's normal UART0 console.
 
 ## Logged data
 
-Every 10 seconds, read irradiance and temperature sequentially, then append to
-`/SD:/WINDSPD.CSV`. A new file gets this header:
+Sample every 10 seconds while connected, otherwise every 60 seconds. Append
+the latest sample every 60 seconds to `/SD:/POWER.CSV`. A new file gets this header:
 
 ```csv
-uptime_ms,solar_irradiance_wm2,temperature_c,solar_status,temperature_status,wind_pulses,wind_window_ms,wind_frequency_hz,wind_speed_m_s,wind_status
+uptime_ms,solar_irradiance_wm2,temperature_c,solar_status,temperature_status,wind_pulses,wind_window_ms,wind_frequency_hz,wind_speed_m_s,wind_status,solar_voltage_v,battery_voltage_v,solar_voltage_status,battery_voltage_status
 ```
 
 `uptime_ms` is the start of the sampling cycle in milliseconds since boot, not
 calendar/Unix time; it restarts at each reboot. Temperature retains six decimal
 places, including negative values. Status 0 means a successful reading. A failed
 sensor has a blank value and a negative Zephyr errno status; the other sensor is
-still logged. No simulated wind, voltage, or sensor values are written.
+still logged. Firmware writes measured values only.
 
 Solar reception checks response length, address, function, byte count, and CRC.
 If UART buffer release times out, solar acquisition stops until reboot to prevent

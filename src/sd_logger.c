@@ -4,12 +4,12 @@
 #include <inttypes.h>
 
 /* Separate filename avoids mixing with the original demo CSV schema. */
-#define LOG_FILE "HISTORY.CSV"
+#define LOG_FILE "POWER.CSV"
 bool SDLogger_Init(void)
 {
     if (!Storage_Init()) return false;
     if (!Storage_Exists(LOG_FILE)) {
-        const char header[] = "unix_ms,uptime_ms,solar_irradiance_wm2,temperature_c,solar_status,temperature_status,wind_pulses,wind_window_ms,wind_frequency_hz,wind_speed_m_s,wind_status\n";
+        const char header[] = "unix_ms,uptime_ms,solar_irradiance_wm2,temperature_c,solar_status,temperature_status,wind_pulses,wind_window_ms,wind_frequency_hz,wind_speed_m_s,wind_status,solar_voltage_v,battery_voltage_v,solar_voltage_status,battery_voltage_status\n";
         return Storage_Append(LOG_FILE, header, sizeof(header) - 1);
     }
     return true;
@@ -17,7 +17,7 @@ bool SDLogger_Init(void)
 bool SDLogger_AppendLine(const SensorData *data)
 {
     if (!data) return false;
-    char solar[16] = "", temp[32] = "", wind[80] = "", line[256];
+    char solar[16] = "", temp[32] = "", wind[80] = "", line[384];
     if (!data->solar_status) {
         snprintf(solar, sizeof(solar), "%u", (unsigned)data->solar_irradiance);
     }
@@ -35,7 +35,12 @@ bool SDLogger_AppendLine(const SensorData *data)
     } else {
         snprintf(wind, sizeof(wind), ",,,");
     }
-    int n = snprintf(line, sizeof(line), "%" PRId64 ",%" PRId64 ",%s,%s,%d,%d,%s,%d\n",
-                     data->unix_ms, data->uptime_ms, solar, temp, data->solar_status, data->temperature_status, wind, data->wind_status);
+    char panel[20] = "", battery[20] = "";
+    if (!data->solar_voltage_status)
+        snprintf(panel, sizeof(panel), "%ld.%03ld", (long)(data->solar_mv / 1000), (long)(data->solar_mv % 1000));
+    if (!data->battery_voltage_status)
+        snprintf(battery, sizeof(battery), "%ld.%03ld", (long)(data->battery_mv / 1000), (long)(data->battery_mv % 1000));
+    int n = snprintf(line, sizeof(line), "%" PRId64 ",%" PRId64 ",%s,%s,%d,%d,%s,%d,%s,%s,%d,%d\n",
+                     data->unix_ms, data->uptime_ms, solar, temp, data->solar_status, data->temperature_status, wind, data->wind_status, panel, battery, data->solar_voltage_status, data->battery_voltage_status);
     return n > 0 && (size_t)n < sizeof(line) && Storage_Append(LOG_FILE, line, n);
 }
