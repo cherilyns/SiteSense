@@ -13,6 +13,7 @@
 /* All values are UTF-8 text, at most 20 bytes: works with the default ATT MTU. */
 #define VALUE_SIZE 21
 #define VALUE_COUNT 12
+#define MAX_BLE_CONNECTIONS 16
 #define SENSOR_UUID(id) BT_UUID_DECLARE_128(BT_UUID_128_ENCODE(0x47300000 + (id), \
                             0x1027, 0x4000, 0x8000, 0x536974655365))
 static char values[VALUE_COUNT][VALUE_SIZE] = {
@@ -21,6 +22,17 @@ static char values[VALUE_COUNT][VALUE_SIZE] = {
 };
 K_MUTEX_DEFINE(values_lock);
 static bool ready;
+static struct bt_conn *connections[MAX_BLE_CONNECTIONS];
+static uint8_t active_connections = 0;
+static struct k_spinlock connection_lock;
+
+uint8_t ble_sensors_connection_count(void)
+{
+    k_spinlock_key_t key = k_spin_lock(&connection_lock);
+    uint8_t count = active_connections;
+    k_spin_unlock(&connection_lock, key);
+    return count;
+}
 
 static void format_decimal(char *destination, const char *format, ...)
 {
@@ -51,40 +63,115 @@ static ssize_t read_value(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 static int64_t clock_offset;
 static bool clock_set;
 K_MUTEX_DEFINE(clock_lock);
-static uint8_t history_chunk[160];
-static uint16_t history_length;
-static bool history_valid;
-static bool history_busy;
-static size_t history_offset;
-static uint32_t history_generation, history_request_generation;
+
+#define HISTORY_CHUNK_SIZE 160
+
+struct history_client {
+    struct bt_conn *conn;
+
+    uint8_t chunk[HISTORY_CHUNK_SIZE];
+
+    uint16_t length;
+    size_t offset;
+
+    bool valid;
+    bool busy;
+    bool pending;
+
+    uint32_t generation;
+};
+
+static struct history_client history_clients[MAX_BLE_CONNECTIONS];
+
 static struct k_spinlock history_lock;
+
 K_SEM_DEFINE(history_request, 0, 1);
 
 /* FAT calls execute on a dedicated stack, never on the Bluetooth RX stack. */
 static void history_thread(void *a, void *b, void *c)
 {
-    ARG_UNUSED(a); ARG_UNUSED(b); ARG_UNUSED(c);
-    uint8_t chunk[sizeof(history_chunk)];
+    ARG_UNUSED(a);
+    ARG_UNUSED(b);
+    ARG_UNUSED(c);
+
+    uint8_t chunk[HISTORY_CHUNK_SIZE];
+
     while (1) {
+
         k_sem_take(&history_request, K_FOREVER);
-        k_spinlock_key_t key = k_spin_lock(&history_lock);
-        size_t offset = history_offset;
-        uint32_t generation = history_request_generation;
-        k_spin_unlock(&history_lock, key);
-        int count = Storage_Read("HISTORY.CSV", offset, chunk, sizeof(chunk));
-        key = k_spin_lock(&history_lock);
-        if (generation == history_generation) {
-            history_valid = count >= 0;
-            if (count >= 0) {
-                memcpy(history_chunk, chunk, count);
-                history_length = count;
+
+        while (1) {
+
+            int selected = -1;
+            size_t offset = 0;
+            uint32_t generation = 0;
+
+            k_spinlock_key_t key = k_spin_lock(&history_lock);
+
+            for (int i = 0; i < MAX_BLE_CONNECTIONS; i++) {
+
+                if (history_clients[i].pending) {
+
+                    selected = i;
+
+                    history_clients[i].pending = false;
+
+                    offset = history_clients[i].offset;
+                    generation = history_clients[i].generation;
+
+                    break;
+                }
             }
+
+            k_spin_unlock(&history_lock, key);
+
+            if (selected < 0) {
+                break;
+            }
+
+            int count = Storage_Read(
+                "HISTORY.CSV",
+                offset,
+                chunk,
+                sizeof(chunk)
+            );
+
+            key = k_spin_lock(&history_lock);
+
+            struct history_client *client =
+                &history_clients[selected];
+
+            if (client->generation == generation &&
+                client->conn != NULL) {
+
+                client->valid = count >= 0;
+
+                if (count >= 0) {
+                    memcpy(client->chunk, chunk, count);
+                    client->length = count;
+                } else {
+                    client->length = 0;
+                }
+
+                client->busy = false;
+            }
+
+            k_spin_unlock(&history_lock, key);
         }
-        history_busy = false;
-        k_spin_unlock(&history_lock, key);
     }
 }
-K_THREAD_DEFINE(sd_history_thread, 4096, history_thread, NULL, NULL, NULL, 7, 0, 0);
+
+K_THREAD_DEFINE(
+    sd_history_thread,
+    4096,
+    history_thread,
+    NULL,
+    NULL,
+    NULL,
+    7,
+    0,
+    0
+);
 
 int64_t ble_sensors_unix_ms(void)
 {
@@ -94,58 +181,157 @@ int64_t ble_sensors_unix_ms(void)
     return result;
 }
 
-static ssize_t read_history(struct bt_conn *conn, const struct bt_gatt_attr *attr,
-                            void *buf, uint16_t len, uint16_t offset)
+static ssize_t read_history(struct bt_conn *conn,
+                            const struct bt_gatt_attr *attr,
+                            void *buf,
+                            uint16_t len,
+                            uint16_t offset)
 {
-    uint8_t snapshot[sizeof(history_chunk)];
+    uint8_t snapshot[HISTORY_CHUNK_SIZE];
+
+    uint16_t size = 0;
+    bool busy = false;
+    bool valid = false;
+
     k_spinlock_key_t key = k_spin_lock(&history_lock);
-    bool busy = history_busy;
-    bool valid = history_valid;
-    uint16_t size = history_length;
-    if (valid && !busy) memcpy(snapshot, history_chunk, size);
+
+    for (int i = 0; i < MAX_BLE_CONNECTIONS; i++) {
+
+        struct history_client *client = &history_clients[i];
+
+        if (client->conn == conn) {
+
+            busy = client->busy;
+            valid = client->valid;
+            size = client->length;
+
+            if (valid && !busy) {
+                memcpy(snapshot, client->chunk, size);
+            }
+
+            break;
+        }
+    }
+
     k_spin_unlock(&history_lock, key);
-    /* 0x01 is outside the CSV alphabet: pending is distinct from EOF/failure. */
+
     if (busy) {
         const uint8_t pending = 1;
-        return bt_gatt_attr_read(conn, attr, buf, len, offset, &pending, 1);
+
+        return bt_gatt_attr_read(
+            conn, attr, buf, len, offset,
+            &pending, 1
+        );
     }
-    if (!valid) return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
-    return bt_gatt_attr_read(conn, attr, buf, len, offset, snapshot, size);
+
+    if (!valid) {
+        return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
+    }
+
+    return bt_gatt_attr_read(
+        conn, attr, buf, len, offset,
+        snapshot, size
+    );
 }
 
-static ssize_t write_history(struct bt_conn *conn, const struct bt_gatt_attr *attr,
-                             const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+static ssize_t write_history(struct bt_conn *conn,
+                             const struct bt_gatt_attr *attr,
+                             const void *buf,
+                             uint16_t len,
+                             uint16_t offset,
+                             uint8_t flags)
 {
-    ARG_UNUSED(conn); ARG_UNUSED(attr);
-    if (flags & BT_GATT_WRITE_FLAG_PREPARE) return BT_GATT_ERR(BT_ATT_ERR_NOT_SUPPORTED);
-    if (offset || len < 2 || len > 20) return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+    ARG_UNUSED(attr);
+
+    if (flags & BT_GATT_WRITE_FLAG_PREPARE) {
+        return BT_GATT_ERR(BT_ATT_ERR_NOT_SUPPORTED);
+    }
+
+    if (offset || len < 2 || len > 20) {
+        return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+    }
+
     const uint8_t *command = buf;
+
     uint64_t value = 0;
-    for (uint16_t i = 1; i < len; ++i) {
-        if (command[i] < '0' || command[i] > '9') return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+
+    for (uint16_t i = 1; i < len; i++) {
+
+        if (command[i] < '0' || command[i] > '9') {
+            return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+        }
+
         uint8_t digit = command[i] - '0';
-        if (value > (UINT64_MAX - digit) / 10) return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+
+        if (value > (UINT64_MAX - digit) / 10) {
+            return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+        }
+
         value = value * 10 + digit;
     }
-    if (command[0] == 'T' && value >= 1577836800000ULL && value <= 4102444800000ULL) {
+
+    /* Time synchronization */
+
+    if (command[0] == 'T' &&
+        value >= 1577836800000ULL &&
+        value <= 4102444800000ULL) {
+
         k_mutex_lock(&clock_lock, K_FOREVER);
+
         clock_offset = (int64_t)value - k_uptime_get();
         clock_set = true;
+
         k_mutex_unlock(&clock_lock);
-    } else if (command[0] == 'R' && value <= INT32_MAX) {
+
+        return len;
+    }
+
+    /* History request */
+
+    if (command[0] == 'R' && value <= INT32_MAX) {
+
+        bool found = false;
+
         k_spinlock_key_t key = k_spin_lock(&history_lock);
-        if (history_busy) {
-            k_spin_unlock(&history_lock, key);
-            return BT_GATT_ERR(BT_ATT_ERR_PROCEDURE_IN_PROGRESS);
+
+        for (int i = 0; i < MAX_BLE_CONNECTIONS; i++) {
+
+            struct history_client *client =
+                &history_clients[i];
+
+            if (client->conn == conn) {
+
+                found = true;
+
+                if (client->busy) {
+                    k_spin_unlock(&history_lock, key);
+
+                    return BT_GATT_ERR(
+                        BT_ATT_ERR_PROCEDURE_IN_PROGRESS
+                    );
+                }
+
+                client->offset = (size_t)value;
+                client->valid = false;
+                client->busy = true;
+                client->pending = true;
+
+                break;
+            }
         }
-        history_valid = false;
-        history_busy = true;
-        history_offset = (size_t)value;
-        history_request_generation = history_generation;
+
         k_spin_unlock(&history_lock, key);
+
+        if (!found) {
+            return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
+        }
+
         k_sem_give(&history_request);
-    } else return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
-    return len;
+
+        return len;
+    }
+
+    return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
 }
 
 /* Four attributes per measurement: declaration, value, subscription, description. */
@@ -195,19 +381,99 @@ K_WORK_DEFINE(advertise_work, advertise_work_handler);
 
 static void connected(struct bt_conn *conn, uint8_t err)
 {
-    ARG_UNUSED(conn);
-    printk("BLE connection status: %u\n", err);
-    if (err) k_work_submit(&advertise_work);
+    if (err) {
+        printk("BLE connection failed: %u\n", err);
+        return;
+    }
+
+    int slot = -1;
+
+    /* Register connection */
+    k_spinlock_key_t key = k_spin_lock(&connection_lock);
+
+    for (int i = 0; i < MAX_BLE_CONNECTIONS; i++) {
+        if (connections[i] == NULL) {
+            connections[i] = conn;
+            active_connections++;
+            slot = i;
+            break;
+        }
+    }
+
+    uint8_t count = active_connections;
+
+    k_spin_unlock(&connection_lock, key);
+
+    if (slot < 0) {
+        printk("BLE connection table full\n");
+        return;
+    }
+
+    /* Initialize this connection's history state */
+    key = k_spin_lock(&history_lock);
+
+    struct history_client *client = &history_clients[slot];
+
+    client->conn = conn;
+    client->length = 0;
+    client->offset = 0;
+    client->valid = false;
+    client->busy = false;
+    client->pending = false;
+    client->generation++;
+
+    k_spin_unlock(&history_lock, key);
+
+    printk("BLE connected. Active connections: %u\n", count);
+
+    if (count < MAX_BLE_CONNECTIONS) {
+        k_work_submit(&advertise_work);
+    }
 }
 
 static void disconnected(struct bt_conn *conn, uint8_t reason)
 {
-    ARG_UNUSED(conn);
-    k_spinlock_key_t key = k_spin_lock(&history_lock);
-    history_generation++;
-    history_valid = false;
-    k_spin_unlock(&history_lock, key);
+    int slot = -1;
+
+    /* Remove connection */
+    k_spinlock_key_t key = k_spin_lock(&connection_lock);
+
+    for (int i = 0; i < MAX_BLE_CONNECTIONS; i++) {
+        if (connections[i] == conn) {
+            connections[i] = NULL;
+
+            if (active_connections > 0) {
+                active_connections--;
+            }
+
+            slot = i;
+            break;
+        }
+    }
+
+    uint8_t count = active_connections;
+
+    k_spin_unlock(&connection_lock, key);
+
+    /* Clear corresponding history state */
+    if (slot >= 0) {
+        key = k_spin_lock(&history_lock);
+
+        struct history_client *client = &history_clients[slot];
+
+        client->conn = NULL;
+        client->length = 0;
+        client->offset = 0;
+        client->valid = false;
+        client->busy = false;
+        client->pending = false;
+        client->generation++;
+
+        k_spin_unlock(&history_lock, key);
+    }
+
     printk("BLE disconnected: %u\n", reason);
+    printk("Active connections: %u\n", count);
 }
 
 /* Restart only after the connection object has been released. */
