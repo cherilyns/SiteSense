@@ -4,7 +4,7 @@
 
 BLE support is now included. Follow [PHONE_SETUP.md](PHONE_SETUP.md) to build,
 flash the nRF52840 DK and view all existing measurements and sensor/SD statuses
-in nRF Connect for Mobile. The device advertises as `SiteSense`; its 11 text
+in nRF Connect for Mobile. The device advertises as `SiteSense`; its 16 measurement text
 characteristics support Read and Notify. Sampling and microSD logging continue
 without a connected phone. Use `build_phone_demo.ps1 -Flash` for the new
 `build_ble` configuration. Phone/hardware acceptance remains to be performed.
@@ -23,8 +23,8 @@ backend from `SD_card_nRF`. Original projects are unchanged.
 | Anemometer red (passive reed switch) | P0.04 |
 | Anemometer black | GND |
 | DS18B20 data | P0.03 |
-| SD SCK | P0.28 (DK A2) |
-| SD MOSI | P0.29 (DK A3) |
+| SD SCK | P0.13 |
+| SD MOSI | P0.15 |
 | SD MISO | P0.30 (DK A4) |
 | SD CS | P0.31 (DK A5) |
 
@@ -45,15 +45,33 @@ adapter; changing pinctrl does not remove a physical connection. Keep P0.06
 connected to the debugger receiver for serial log output. Consult the hardware
 documentation for your exact DK revision before changing bridges.
 
-Solar direction remains P0.24, receiver output P0.08, and UART TX P0.26.
-For the current SD pin test, connect SCK to P0.28 (A2), MOSI to P0.29 (A3),
-MISO to P0.30 (A4), and CS to P0.31 (A5). All four SD signals moved from
-P1.00/P1.02/P0.20/P0.22. I2C1 is disabled so it does not claim P0.30/P0.31.
-These connections target the nRF52840 DK; confirm pin availability before using
-an E73 module. Connect power according to the SD breakout's specifications.
-The schematic's P0.17 card-detect input is not used by this application; insert
-the card before boot as before. This remains a DK build configuration; a final
-E73 build also needs its board, clock and regulator settings verified.
+Current wiring keeps SD on P0.13/P0.15/P0.30/P0.31 (SCK/MOSI/MISO/CS),
+as requested. Anemometer remains P0.04. Battery ADC is P0.28/AIN4; solar ADC is
+P0.29/AIN5; 5 V enable is P1.02, driven high at startup and kept on. These ADC
+pins now have no overlap with SPI. The remaining sensor assignments are unchanged.
+
+ADC uses 12-bit SAADC, internal 0.6 V reference with gain 1/6, 40 us acquisition,
+and 16x oversampling. Source voltages use the PCB dividers:
+
+- Battery: ADC voltage * (150k + 100k) / 100k = ADC voltage * 2.5.
+- Solar: ADC voltage * (270k + 30.1k) / 30.1k.
+
+The app shows both source voltages in V, with individual error statuses and
+history charts/export. Update firmware and app together. BLE IDs 14/15 carry
+solar/battery V, 16/17 their statuses; ID 13 remains history/clock. New SD data
+uses POWER.CSV to avoid mixing schemas with existing HISTORY.CSV. Old files
+remain on the card; the history endpoint serves POWER.CSV. The app parser can
+also parse the legacy 11-column format. ADC failures give INVALID over BLE
+and blank voltage cells with a nonzero status in CSV.
+
+PCB audit: ver4 also connects SD_DETECT_N to P0.17. It is deliberately not
+configured for the present DK wiring: enabling it requires the socket detect
+switch to be wired to P0.17. Insert the card before boot. Ver4 PCB SD MISO/CS
+are P0.20/P0.22, which differ from this requested DK configuration. A PCB build
+will need those two assignments changed. SWD/SWO, reset and crystal pins are
+hardware/debug functions rather than missing sensor inputs. All other connected
+application GPIOs in the schematic are accounted for. This is a net assignment
+audit, not a routing or electrical validation. The build still targets the DK.
 
 ## Build and run
 
@@ -70,18 +88,18 @@ Console output uses the board's normal UART0 console.
 
 ## Logged data
 
-Every 10 seconds, read irradiance and temperature sequentially, then append to
-`/SD:/WINDSPD.CSV`. A new file gets this header:
+Sample every 10 seconds while connected, otherwise every 60 seconds. Append
+the latest sample every 60 seconds to `/SD:/POWER.CSV`. A new file gets this header:
 
 ```csv
-uptime_ms,solar_irradiance_wm2,temperature_c,solar_status,temperature_status,wind_pulses,wind_window_ms,wind_frequency_hz,wind_speed_m_s,wind_status
+uptime_ms,solar_irradiance_wm2,temperature_c,solar_status,temperature_status,wind_pulses,wind_window_ms,wind_frequency_hz,wind_speed_m_s,wind_status,solar_voltage_v,battery_voltage_v,solar_voltage_status,battery_voltage_status
 ```
 
 `uptime_ms` is the start of the sampling cycle in milliseconds since boot, not
 calendar/Unix time; it restarts at each reboot. Temperature retains six decimal
 places, including negative values. Status 0 means a successful reading. A failed
 sensor has a blank value and a negative Zephyr errno status; the other sensor is
-still logged. No simulated wind, voltage, or sensor values are written.
+still logged. Firmware logs real sensor values only.
 
 Solar reception checks response length, address, function, byte count, and CRC.
 If UART buffer release times out, solar acquisition stops until reboot to prevent
@@ -103,7 +121,7 @@ calculated using the actual elapsed window, including the shorter first window.
 Zero pulses is valid and cannot distinguish calm wind from a disconnected cable.
 Wind speed (m/s) = frequency (Hz) * 2/3, using SparkFun's 2.4 km/h per closure/second.
 Speed is rounded to 0.001 m/s and averaged over the actual counting window.
-WINDSPD.CSV preserves previous WINDLOG.CSV and SENSORS.CSV files.
+POWER.CSV preserves previous HISTORY.CSV, WINDSPD.CSV and WINDLOG.CSV files.
 
 Hardware check: rotate the cups and confirm wind_pulses and wind_mHz rise; stop
 and confirm they return to zero after a full measurement window. Confirm pulses

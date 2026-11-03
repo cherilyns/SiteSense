@@ -217,7 +217,7 @@ class SensorController extends ChangeNotifier {
         .connectToDevice(
           id: device.id,
           servicesWithCharacteristicsToDiscover: {
-            sensorUuid(0): List.generate(13, (i) => sensorUuid(i + 1)),
+            sensorUuid(0): List.generate(17, (i) => sensorUuid(i + 1)),
           },
           connectionTimeout: const Duration(seconds: 15),
         )
@@ -389,6 +389,10 @@ class SensorController extends ChangeNotifier {
       10: 'SAVED',
       11: '$i',
       12: (0.8 + 0.4 * sin(i / 5)).toStringAsFixed(3),
+      14: (18 + sin(i / 8)).toStringAsFixed(3),
+      15: (6.4 + 0.1 * sin(i / 10)).toStringAsFixed(3),
+      16: '0',
+      17: '0',
     });
     _simulated.add(latest!);
     if (_simulated.length > 5000) _simulated.removeAt(0);

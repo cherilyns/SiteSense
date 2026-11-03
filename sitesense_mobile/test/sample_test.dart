@@ -2,6 +2,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sitesense_mobile/sample.dart';
 
 void main() {
+  test('Voltage history maps V and independent error statuses', () {
+    final s = parseSdRecord(
+      '1793404800000,60000,650,25,0,0,0,60000,0,0,0,20.040,7.400,0,0',
+      'node',
+    )!;
+    expect(s.measurement(14), 20.04);
+    expect(s.measurement(15), 7.4);
+    final failed = parseSdRecord(
+      '1793404800000,60000,650,25,0,0,0,60000,0,0,0,,6.400,-5,0',
+      'node',
+    )!;
+    expect(failed.measurement(14), isNull);
+    expect(failed.measurement(15), 6.4);
+  });
   test('SD CSV maps the saved timestamp, statuses and all sensor fields', () {
     final sample = parseSdRecord(
       '1793404800000,60000,650,-0.062500,0,0,25,60000,0.417,0.278,0',
@@ -38,6 +52,10 @@ void main() {
     10: 'SAVED',
     11: '4',
     12: '0.800',
+    14: '20.040',
+    15: '6.400',
+    16: '0',
+    17: '0',
   };
   test('UTF-8 sensor text parses negative temperature and wind speed', () {
     final sample = Sample(DateTime.utc(2026), 'node', fields);

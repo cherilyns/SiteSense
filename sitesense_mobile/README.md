@@ -1,7 +1,7 @@
 # SiteSense mobile dashboard
 
 Flutter source for iPhone and Android, using the custom Bluetooth service already
-in `../renewable_node/src/ble_sensors.c`. No firmware change is required.
+in `../renewable_node/src/ble_sensors.c`. Update firmware and app together for voltage support.
 
 ## 1. Try it on your Windows laptop now
 
@@ -12,7 +12,7 @@ cd C:\Users\cheri\nrf_projects\sitesense_mobile
 powershell -NoProfile -ExecutionPolicy Bypass -File .\preview.ps1
 ```
 
-Chrome opens the app. Click **Try demo** to see simulated readings and three time
+Chrome opens the app. Click **Try demo** to see simulated readings and five time
 charts. This browser preview does NOT connect to Bluetooth; the actual BLE code
 runs only in the installed iPhone/Android app. Demo data is explicitly labeled and
 never mixed with stored sensor readings. No Apple membership is needed to preview.
@@ -30,9 +30,9 @@ in place of `..\.tools\flutter\bin\flutter.bat`.
 ## 2. What the app does
 
 - Finds nearby nodes advertising service `47300000-1027-4000-8000-536974655365`.
-- Reads all 12 UTF-8 fields, subscribes to the sequence notification, and polls
+- Reads all 16 UTF-8 fields, subscribes to the sequence notification, and polls
   every 12 seconds as a fallback. New samples normally arrive every 10 seconds.
-- Shows temperature, solar irradiance, wind speed, all statuses, and raw fields.
+- Shows temperature, solar irradiance, wind speed, solar panel voltage, battery voltage, all statuses, and raw fields.
 - Reads historical records directly from the node's SD card over Bluetooth.
   Connecting loads the last 24 hours; **Choose dates** selects an inclusive local
   calendar date range. **Load last 24 hours** refreshes the default range.
@@ -46,7 +46,7 @@ in place of `..\.tools\flutter\bin\flutter.bat`.
 
 The node logs immediately after startup, then every minute, even without the app.
 Live BLE measurements remain every 10 seconds. Update the firmware as well as the
-app: SD download requires characteristic 13 and the new `HISTORY.CSV` format.
+app: SD download requires characteristic 13 and the new `POWER.CSV` format.
 Existing `WINDSPD.CSV` files are preserved but lack calendar timestamps and are
 excluded from date queries.
 

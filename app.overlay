@@ -69,8 +69,8 @@
     spi2_sd_default: spi2_sd_default {
         group1 {
             psels =
-                <NRF_PSEL(SPIM_SCK, 0, 28)>,
-                <NRF_PSEL(SPIM_MOSI, 0, 29)>,
+                <NRF_PSEL(SPIM_SCK, 0, 13)>,
+                <NRF_PSEL(SPIM_MOSI, 0, 15)>,
                 <NRF_PSEL(SPIM_MISO, 0, 30)>;
         };
     };
@@ -78,8 +78,8 @@
     spi2_sd_sleep: spi2_sd_sleep {
         group1 {
             psels =
-                <NRF_PSEL(SPIM_SCK, 0, 28)>,
-                <NRF_PSEL(SPIM_MOSI, 0, 29)>,
+                <NRF_PSEL(SPIM_SCK, 0, 13)>,
+                <NRF_PSEL(SPIM_MOSI, 0, 15)>,
                 <NRF_PSEL(SPIM_MISO, 0, 30)>;
             low-power-enable;
         };
@@ -148,4 +148,36 @@
     pinctrl-0 = <&console_tx_default>;
     pinctrl-1 = <&console_tx_sleep>;
     /delete-property/ hw-flow-control;
+};
+
+#include <zephyr/dt-bindings/adc/adc.h>
+/ {
+    zephyr,user { io-channels = <&adc 4>, <&adc 5>; };
+    pcb_outputs {
+        compatible = "gpio-leds";
+        ldo_5v: ldo-5v { gpios = <&gpio1 2 GPIO_ACTIVE_HIGH>; };
+    };
+};
+&adc {
+    status = "okay";
+    #address-cells = <1>;
+    #size-cells = <0>;
+    channel@4 {
+        reg = <4>;
+        zephyr,gain = "ADC_GAIN_1_6";
+        zephyr,reference = "ADC_REF_INTERNAL";
+        zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 40)>;
+        zephyr,input-positive = <NRF_SAADC_AIN4>;
+        zephyr,resolution = <12>;
+        zephyr,oversampling = <4>;
+    };
+    channel@5 {
+        reg = <5>;
+        zephyr,gain = "ADC_GAIN_1_6";
+        zephyr,reference = "ADC_REF_INTERNAL";
+        zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 40)>;
+        zephyr,input-positive = <NRF_SAADC_AIN5>;
+        zephyr,resolution = <12>;
+        zephyr,oversampling = <4>;
+    };
 };

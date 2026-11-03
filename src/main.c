@@ -7,6 +7,7 @@
 #include <errno.h>
 
 #include "solar.h"
+#include "power_monitor.h"
 #include "sd_logger.h"
 #include "ble_sensors.h"
 
@@ -219,6 +220,9 @@ int main(void)
 
     /* Initialize sensors */
 
+    int power_status = power_monitor_init();
+    if (power_status) printk("5 V enable failed: %d\n", power_status);
+
     int wind_status = wind_init();
 
     int solar_status = solar_init();
@@ -251,6 +255,7 @@ int main(void)
          * 1. Wind sensor
          * ==================================================== */
 
+        power_monitor_sample(&sample);
         sample.wind_status = wind_status;
 
         if (!wind_status) {
