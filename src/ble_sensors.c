@@ -13,7 +13,7 @@
 /* All values are UTF-8 text, at most 20 bytes: works with the default ATT MTU. */
 #define VALUE_SIZE 21
 #define VALUE_COUNT 12
-#define MAX_BLE_CONNECTIONS 16
+#define MAX_BLE_CONNECTIONS CONFIG_BT_MAX_CONN
 #define SENSOR_UUID(id) BT_UUID_DECLARE_128(BT_UUID_128_ENCODE(0x47300000 + (id), \
                             0x1027, 0x4000, 0x8000, 0x536974655365))
 static char values[VALUE_COUNT][VALUE_SIZE] = {
@@ -372,10 +372,12 @@ static const struct bt_data scan_response[] = {
 static void advertise_work_handler(struct k_work *work)
 {
     ARG_UNUSED(work);
+    /* A queued restart may run after another connection has filled the slots. */
+    if (ble_sensors_connection_count() >= MAX_BLE_CONNECTIONS) return;
     int err = bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, advertising, ARRAY_SIZE(advertising),
                              scan_response, ARRAY_SIZE(scan_response));
-    if (err) printk("BLE advertising failed: %d\n", err);
-    else printk("BLE: advertising as " CONFIG_BT_DEVICE_NAME "\n");
+    if (err && err != -EALREADY) printk("BLE advertising failed: %d\n", err);
+    else if (!err) printk("BLE: advertising as " CONFIG_BT_DEVICE_NAME "\n");
 }
 K_WORK_DEFINE(advertise_work, advertise_work_handler);
 

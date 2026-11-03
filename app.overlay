@@ -124,6 +124,7 @@
 &led3 { status = "disabled"; };
 &pwm0 { status = "disabled"; };
 &button3 { status = "disabled"; };
+&button2 { status = "disabled"; }; /* P0.24 drives RS485 DE/RE. */
 
 /* E73 UART1 RX uses P0.08, also the DK's default UART0 console RX.
  * Keep console logging on P0.06 (TX only); do not claim RX/RTS/CTS.

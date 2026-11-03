@@ -6,3 +6,5 @@ int ble_sensors_init(void);
 void ble_sensors_update(const SensorData *sample, bool sd_saved);
 
 int64_t ble_sensors_unix_ms(void);
+
+uint8_t ble_sensors_connection_count(void);

@@ -169,7 +169,7 @@ static void wait_for_next_sample(
 
             sample_interval_ms = new_interval;
 
-            next_sample_ms = now + sample_interval_ms;
+            next_sample_ms = start_ms + sample_interval_ms;
 
             printk(
                 "BLE connections: %u, sampling interval: %lld ms\n",
