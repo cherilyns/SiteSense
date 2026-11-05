@@ -283,6 +283,7 @@ static ssize_t write_history(struct bt_conn *conn,
 
         k_mutex_unlock(&clock_lock);
 
+        printk("Clock synchronized from phone (UTC). Valid until reset.\n");
         return len;
     }
 

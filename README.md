@@ -1,5 +1,9 @@
 # Renewable node
 
+For actual date/time logging and setting the clock from your phone after each
+startup, see [TIME_SETUP.md](TIME_SETUP.md). CSV rows include `unix_ms` before
+`uptime_ms`; SD file modification times now use this synchronized UTC clock.
+
 ## Bluetooth phone demonstration
 
 BLE support is now included. Follow [PHONE_SETUP.md](PHONE_SETUP.md) to build,
@@ -47,7 +51,11 @@ documentation for your exact DK revision before changing bridges.
 
 Current wiring keeps SD on P0.13/P0.15/P0.30/P0.31 (SCK/MOSI/MISO/CS),
 as requested. Anemometer remains P0.04. Battery ADC is P0.28/AIN4; solar ADC is
-P0.29/AIN5; 5 V enable is P1.02, driven high at startup and kept on. These ADC
+P0.29/AIN5; 5 V enable is P1.02, initially low. A valid solar voltage reading
+at or above 10 V sets P1.02 high; at or below 2 V sets it low. Between these
+thresholds, or if the solar ADC reading fails, the output keeps its previous
+state. Control updates with each sample (10 seconds with BLE connected,
+otherwise 60 seconds). These ADC
 pins now have no overlap with SPI. The remaining sensor assignments are unchanged.
 
 ADC uses 12-bit SAADC, internal 0.6 V reference with gain 1/6, 40 us acquisition,
@@ -92,10 +100,12 @@ Sample every 10 seconds while connected, otherwise every 60 seconds. Append
 the latest sample every 60 seconds to `/SD:/POWER.CSV`. A new file gets this header:
 
 ```csv
-uptime_ms,solar_irradiance_wm2,temperature_c,solar_status,temperature_status,wind_pulses,wind_window_ms,wind_frequency_hz,wind_speed_m_s,wind_status,solar_voltage_v,battery_voltage_v,solar_voltage_status,battery_voltage_status
+unix_ms,uptime_ms,solar_irradiance_wm2,temperature_c,solar_status,temperature_status,wind_pulses,wind_window_ms,wind_frequency_hz,wind_speed_m_s,wind_status,solar_voltage_v,battery_voltage_v,solar_voltage_status,battery_voltage_status
 ```
 
-`uptime_ms` is the start of the sampling cycle in milliseconds since boot, not
+`unix_ms` is the UTC timestamp at the start of the sampling cycle, or zero until
+the phone sets the clock after startup. `uptime_ms` is the start of the sampling
+cycle in milliseconds since boot, not
 calendar/Unix time; it restarts at each reboot. Temperature retains six decimal
 places, including negative values. Status 0 means a successful reading. A failed
 sensor has a blank value and a negative Zephyr errno status; the other sensor is

@@ -2,6 +2,7 @@
 #include <zephyr/drivers/adc.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/printk.h>
 #include <errno.h>
 
 static const struct gpio_dt_spec enable = GPIO_DT_SPEC_GET(DT_NODELABEL(ldo_5v), gpios);
@@ -10,12 +11,22 @@ static const struct adc_dt_spec inputs[] = {
     ADC_DT_SPEC_GET_BY_IDX(DT_PATH(zephyr_user), 1),
 };
 static int input_status[2];
+static int enable_status;
+static bool enable_high;
+
+#define SOLAR_ENABLE_MV 10000
+#define SOLAR_DISABLE_MV 2000
 
 int power_monitor_init(void)
 {
-    /* Keep the sensor 5 V rail on throughout acquisition. */
+    /* Start off; valid solar readings control the rail with hysteresis. */
     int err = gpio_is_ready_dt(&enable) ?
-        gpio_pin_configure_dt(&enable, GPIO_OUTPUT_ACTIVE) : -ENODEV;
+        gpio_pin_configure_dt(&enable, GPIO_OUTPUT_INACTIVE) : -ENODEV;
+    enable_status = err;
+    if (!err) {
+        enable_high = false;
+        printk("Solar control: P1.02=LOW (OFF, startup); HIGH at >=10 V, LOW at <=2 V\n");
+    }
     for (size_t i = 0; i < ARRAY_SIZE(inputs); ++i) {
         input_status[i] = adc_is_ready_dt(&inputs[i]) ?
             adc_channel_setup_dt(&inputs[i]) : -ENODEV;
@@ -45,4 +56,54 @@ void power_monitor_sample(SensorData *sample)
 {
     sample->battery_voltage_status = read_voltage(0, &sample->battery_mv, 150000, 100000);
     sample->solar_voltage_status = read_voltage(1, &sample->solar_mv, 270000, 30100);
+
+    if (sample->battery_voltage_status) {
+        printk("Battery voltage: INVALID (read failed: %d)\n",
+               sample->battery_voltage_status);
+    } else {
+        printk("Battery voltage: %ld.%03ld V\n",
+               (long)(sample->battery_mv / 1000),
+               (long)(sample->battery_mv % 1000));
+    }
+
+    if (sample->solar_voltage_status) {
+        printk("Solar voltage read failed: %d; P1.02=%s (unchanged)\n",
+               sample->solar_voltage_status,
+               enable_status ? "UNKNOWN" : (enable_high ? "HIGH" : "LOW"));
+        return;
+    }
+
+    printk("Solar panel voltage: %ld.%03ld V\n",
+           (long)(sample->solar_mv / 1000),
+           (long)(sample->solar_mv % 1000));
+    if (enable_status) {
+        printk("Solar control unavailable: P1.02 setup failed: %d\n", enable_status);
+        return;
+    }
+
+    /* Failed readings and 2 V < voltage < 10 V preserve the output. */
+    if (!sample->solar_voltage_status && !enable_status) {
+        int err = 0;
+        bool next_high = enable_high;
+        const char *reason = "2 V < voltage < 10 V; hold";
+
+        if (sample->solar_mv >= SOLAR_ENABLE_MV) {
+            next_high = true;
+            reason = "voltage >= 10 V";
+            err = gpio_pin_set_dt(&enable, 1);
+        } else if (sample->solar_mv <= SOLAR_DISABLE_MV) {
+            next_high = false;
+            reason = "voltage <= 2 V";
+            err = gpio_pin_set_dt(&enable, 0);
+        }
+        if (err) {
+            printk("Solar 5 V enable update failed: %d\n", err);
+        } else {
+            printk("Solar control: P1.02=%s (%s); %s; %s\n",
+                   next_high ? "HIGH" : "LOW",
+                   next_high ? "ON" : "OFF", reason,
+                   next_high != enable_high ? "switched" : "unchanged");
+            enable_high = next_high;
+        }
+    }
 }
