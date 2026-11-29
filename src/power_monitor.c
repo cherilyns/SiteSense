@@ -58,10 +58,10 @@ void power_monitor_sample(SensorData *sample)
     sample->solar_voltage_status = read_voltage(1, &sample->solar_mv, 270000, 30100);
 
     if (sample->battery_voltage_status) {
-        printk("Battery voltage: INVALID (read failed: %d)\n",
+        printk("Battery: INVALID (read failed: %d)\n",
                sample->battery_voltage_status);
     } else {
-        printk("Battery voltage: %ld.%03ld V\n",
+        printk("Battery: %ld.%03ld V\n",
                (long)(sample->battery_mv / 1000),
                (long)(sample->battery_mv % 1000));
     }
@@ -70,14 +70,17 @@ void power_monitor_sample(SensorData *sample)
         printk("Solar voltage read failed: %d; P1.02=%s (unchanged)\n",
                sample->solar_voltage_status,
                enable_status ? "UNKNOWN" : (enable_high ? "HIGH" : "LOW"));
+        printk("Sensor's 5 V supply: %s (enable command; held)\n",
+               enable_status ? "UNKNOWN" : (enable_high ? "ON" : "OFF"));
         return;
     }
 
-    printk("Solar panel voltage: %ld.%03ld V\n",
+    printk("Solar voltage: %ld.%03ld V\n",
            (long)(sample->solar_mv / 1000),
            (long)(sample->solar_mv % 1000));
     if (enable_status) {
         printk("Solar control unavailable: P1.02 setup failed: %d\n", enable_status);
+        printk("Sensor's 5 V supply: UNKNOWN (enable unavailable)\n");
         return;
     }
 
@@ -98,12 +101,15 @@ void power_monitor_sample(SensorData *sample)
         }
         if (err) {
             printk("Solar 5 V enable update failed: %d\n", err);
+            printk("Sensor's 5 V supply: UNKNOWN (enable update failed)\n");
         } else {
             printk("Solar control: P1.02=%s (%s); %s; %s\n",
                    next_high ? "HIGH" : "LOW",
                    next_high ? "ON" : "OFF", reason,
                    next_high != enable_high ? "switched" : "unchanged");
             enable_high = next_high;
+            printk("Sensor's 5 V supply: %s (enable command)\n",
+                   enable_high ? "ON" : "OFF");
         }
     }
 }

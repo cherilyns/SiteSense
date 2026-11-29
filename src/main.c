@@ -353,6 +353,22 @@ int main(void)
          * 6. Debug output
          * ==================================================== */
 
+        if (!sample.temperature_status) {
+            int64_t magnitude = sample.temperature_micro_c;
+            bool negative = magnitude < 0;
+            if (negative) magnitude = -magnitude;
+            printk("Temperature: %s%lld.%06lld C\n", negative ? "-" : "",
+                   (long long)(magnitude / 1000000),
+                   (long long)(magnitude % 1000000));
+        } else {
+            printk("Temperature: INVALID (error %d)\n", sample.temperature_status);
+        }
+        if (!sample.solar_status) {
+            printk("Solar irradiance: %u W/m2\n", (unsigned)sample.solar_irradiance);
+        } else {
+            printk("Solar irradiance: INVALID (error %d)\n", sample.solar_status);
+        }
+
         printk(
             "Time=%lld ms "
             "solar_status=%d "
