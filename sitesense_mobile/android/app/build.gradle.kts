@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "edu.sitesense.sitesense_mobile"
-    compileSdk = flutter.compileSdkVersion
+    // Bluetooth and permission plugins require Android API 37.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

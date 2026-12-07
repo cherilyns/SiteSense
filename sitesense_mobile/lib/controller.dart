@@ -15,6 +15,9 @@ Uuid sensorUuid(int id) => Uuid.parse(
 );
 
 class SensorController extends ChangeNotifier {
+  static const _historyChunkTimeout = Duration(seconds: 10);
+  static const _liveRefreshInterval = Duration(seconds: 10);
+
   FlutterReactiveBle? _radio;
   FlutterReactiveBle get radio => _radio ??= FlutterReactiveBle();
   StreamSubscription<DiscoveredDevice>? _scan;
@@ -31,6 +34,14 @@ class SensorController extends ChangeNotifier {
   String? deviceId;
   Sample? latest;
   bool loadingHistory = false;
+  bool _historyCancelled = false;
+
+  void cancelHistory() {
+    _historyCancelled = true;
+    message = 'Cancelling SD history download...';
+    _update();
+  }
+
   DateTime? historyFrom, historyTo;
   int undatedRecords = 0;
   List<Sample> get history => List.unmodifiable(demo ? _simulated : _saved);
@@ -56,47 +67,40 @@ class SensorController extends ChangeNotifier {
     final generation = _generation;
     final id = deviceId!;
     final rows = <Sample>[];
-    var skipped = 0, offset = 0;
-    var pending = '';
-    message = 'Reading history from SD card…';
+    var skipped = 0;
+    _historyCancelled = false;
+    final timer = Stopwatch()..start();
+    var lastLiveRefresh = Duration.zero;
+    message = 'Reading hourly history from SD card...';
     _update();
     try {
-      // Read a stable chunk by explicit offset, so ATT long reads and retries
-      // cannot accidentally skip bytes. Filter timestamps in UTC, end exclusive.
-      while (generation == _generation) {
-        await radio
-            .writeCharacteristicWithResponse(
-              characteristic(13),
-              value: utf8.encode('R$offset'),
-            )
-            .timeout(const Duration(seconds: 10));
-        final bytes = await readSdChunk(
-          () => radio.readCharacteristic(characteristic(13)),
-          isCurrent: () => generation == _generation,
-        );
-        if (generation != _generation) return;
-        if (bytes.isEmpty) break;
-        offset += bytes.length;
-        pending += ascii.decode(bytes);
-        final lines = pending.split('\n');
-        pending = lines.removeLast();
-        if (pending.length > 512) {
-          throw const FormatException('Invalid SD record');
-        }
-        for (final line in lines) {
-          if (line.startsWith('unix_ms,')) continue;
-          final sample = parseSdRecord(line, id);
-          if (sample == null) {
-            skipped++;
-            continue;
-          }
-          if (!sample.time.isBefore(start) && sample.time.isBefore(end)) {
-            rows.add(sample);
-          }
-        }
-        if (offset % 16000 == 0) {
-          message = 'Reading SD card… $offset bytes';
+      while (_reading && generation == _generation) {
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      }
+      if (generation != _generation) return;
+      await for (final line in readHourlyLines(
+        from: start,
+        to: end,
+        write: (command) => radio.writeCharacteristicWithResponse(
+          characteristic(13),
+          value: utf8.encode(command),
+        ),
+        read: () => radio.readCharacteristic(characteristic(13)),
+        isCurrent: () => generation == _generation && !_historyCancelled,
+        onProgress: (completed, total, bytes) {
+          message = 'SD hours: $completed/$total. Current file: $bytes bytes';
           _update();
+        },
+      )) {
+        final sample = parseSdRecord(line, id);
+        if (sample == null) {
+          skipped++;
+        } else if (!sample.time.isBefore(start) && sample.time.isBefore(end)) {
+          rows.add(sample);
+        }
+        if (timer.elapsed - lastLiveRefresh >= _liveRefreshInterval) {
+          await _refresh(duringHistory: true, timeout: _historyChunkTimeout);
+          lastLiveRefresh = timer.elapsed;
         }
       }
       if (generation != _generation) return;
@@ -109,15 +113,20 @@ class SensorController extends ChangeNotifier {
       undatedRecords = skipped;
       message =
           '${rows.length} SD records loaded. '
-          '$skipped undated records excluded.';
+          '$skipped invalid records excluded. Undated logs are separate.';
+    } on TimeoutException {
+      if (generation != _generation) return;
+      message = 'SD history timed out. Try again to reload history.';
     } catch (error) {
       if (generation != _generation) return;
-      message =
-          'SD history unavailable: $error. Check the SD card and update node firmware.';
+      message = _historyCancelled
+          ? 'SD history download cancelled.'
+          : 'Hourly SD history unavailable: $error. Install matching firmware and hourly files.';
     } finally {
       if (generation == _generation) {
         loadingHistory = false;
         _update();
+        unawaited(_refresh(duringHistory: true));
       }
     }
   }
@@ -285,16 +294,30 @@ class SensorController extends ChangeNotifier {
     }
   }
 
-  Future<void> refresh() async {
-    if (!connected || _reading || demo || loadingHistory) return;
+  Future<void> refresh() => _refresh();
+
+  Future<void> _refresh({bool duringHistory = false, Duration? timeout}) async {
+    if (!connected || _reading || demo || (loadingHistory && !duringHistory)) {
+      return;
+    }
     _reading = true;
+    final timer = Stopwatch()..start();
     final generation = _generation;
     final id = deviceId!;
-    Future<String> read(int field) async => decodeValue(
-      await radio
-          .readCharacteristic(characteristic(field))
-          .timeout(const Duration(seconds: 4)),
-    );
+    Future<String> read(int field) async {
+      if (generation != _generation) throw StateError('Live read cancelled');
+      const readTimeout = Duration(seconds: 4);
+      final budget = timeout == null ? readTimeout : timeout - timer.elapsed;
+      if (budget <= Duration.zero) {
+        throw TimeoutException('Live read timed out');
+      }
+      return decodeValue(
+        await radio
+            .readCharacteristic(characteristic(field))
+            .timeout(budget < readTimeout ? budget : readTimeout),
+      );
+    }
+
     try {
       for (var attempt = 0; attempt < 3; attempt++) {
         final before = await read(11), beforeUptime = await read(1);
@@ -308,19 +331,26 @@ class SensorController extends ChangeNotifier {
         if (stableSnapshot(before, beforeUptime, fields, after, afterUptime)) {
           final sample = Sample(DateTime.now(), id, fields);
           // Uptime disambiguates a firmware reboot that restarts the sequence.
-          if (latest?.sequence != sample.sequence ||
-              latest?.uptime != sample.uptime) {
+          final changed =
+              latest?.sequence != sample.sequence ||
+              latest?.uptime != sample.uptime;
+          if (changed) {
             latest = sample;
           }
-          message = 'Connected · live readings';
+          if (!loadingHistory && !duringHistory) {
+            message = 'Connected · live readings';
+          }
           _update();
           return;
         }
       }
-      message = 'Waiting for a complete sample. Try Refresh in a few seconds.';
-      _update();
+      if (!loadingHistory && !duringHistory) {
+        message =
+            'Waiting for a complete sample. Try Refresh in a few seconds.';
+        _update();
+      }
     } catch (error) {
-      if (generation == _generation) {
+      if (generation == _generation && !loadingHistory && !duringHistory) {
         message = 'Could not read sensors: $error';
         _update();
       }

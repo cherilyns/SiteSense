@@ -197,7 +197,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                           if (!controller.demo) ...[
                             Text(
                               controller.historyFrom == null
-                                  ? 'Default: last 24 hours'
+                                  ? 'Choose dates or one hour (phone local time)'
                                   : '${controller.historyFrom!.toLocal()} to ${controller.historyTo!.toLocal()}',
                             ),
                             Wrap(
@@ -247,6 +247,52 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                                         },
                                   child: const Text('Choose dates'),
                                 ),
+                                OutlinedButton(
+                                  onPressed:
+                                      !controller.connected ||
+                                          controller.loadingHistory
+                                      ? null
+                                      : () async {
+                                          final now = DateTime.now();
+                                          final date = await showDatePicker(
+                                            context: context,
+                                            initialDate: now,
+                                            firstDate: DateTime(2020),
+                                            lastDate: now,
+                                          );
+                                          if (date == null ||
+                                              !context.mounted) {
+                                            return;
+                                          }
+                                          final time = await showTimePicker(
+                                            helpText: 'Select hour (minutes are ignored)',
+                                            context: context,
+                                            initialTime: TimeOfDay(
+                                              hour: now.hour,
+                                              minute: 0,
+                                            ),
+                                          );
+                                          if (time == null || !mounted) return;
+                                          final start = DateTime(
+                                            date.year,
+                                            date.month,
+                                            date.day,
+                                            time.hour,
+                                          );
+                                          await controller.loadHistory(
+                                            from: start,
+                                            to: start.add(
+                                              const Duration(hours: 1),
+                                            ),
+                                          );
+                                        },
+                                  child: const Text('Choose hour'),
+                                ),
+                                if (controller.loadingHistory)
+                                  TextButton(
+                                    onPressed: controller.cancelHistory,
+                                    child: const Text('Cancel download'),
+                                  ),
                               ],
                             ),
                           ],

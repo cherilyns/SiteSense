@@ -104,8 +104,11 @@
         reg = <0>;
         status = "okay";
 
-        /* Ver7 socket detect switch closes to ground with a card inserted. */
-        cd-gpios = <&gpio0 17 GPIO_ACTIVE_LOW>;
+        /* TEMPORARY SD test: bypass the socket detect switch on P0.17.
+         * Without cd-gpios, the SPI SD driver assumes a card is present.
+         * Restore this property after repairing/verifying the detect switch.
+         */
+        /* cd-gpios = <&gpio0 17 GPIO_ACTIVE_LOW>; */
 
         /* 400 kHz for initial testing */
         spi-max-frequency = <400000>;

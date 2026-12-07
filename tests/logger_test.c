@@ -4,12 +4,15 @@
 #include <string.h>
 #include <stddef.h>
 static char output[512];
+static char last_name[32];
+static unsigned headers;
 static bool present, mount_ok = true, append_ok = true;
 bool Storage_Init(void) { return mount_ok; }
-bool Storage_Exists(const char *name) { assert(!strcmp(name, "POWER.CSV")); return present; }
+bool Storage_Exists(const char *name) { assert(strlen(name) <= 12); return present; }
 bool Storage_Append(const char *name, const char *data, size_t length)
 {
-    assert(!strcmp(name, "POWER.CSV"));
+    strcpy(last_name, name);
+    if (!strncmp(data, "unix_ms,", 8)) headers++;
     assert(length < sizeof(output));
     memcpy(output, data, length);
     output[length] = 0;
@@ -18,17 +21,29 @@ bool Storage_Append(const char *name, const char *data, size_t length)
 int main(void)
 {
     assert(SDLogger_Init());
-    assert(!strcmp(output, "unix_ms,uptime_ms,solar_irradiance_wm2,temperature_c,solar_status,temperature_status,wind_pulses,wind_window_ms,wind_frequency_hz,wind_speed_m_s,wind_status,solar_voltage_v,battery_voltage_v,solar_voltage_status,battery_voltage_status\n"));
+    assert(headers == 0);
     present = true;
     output[0] = 0;
     assert(SDLogger_Init() && !output[0]);
     SensorData data = {.uptime_ms = 1234567890123LL, .solar_irradiance = 65535,
                        .temperature_micro_c = -62500};
+    present = false;
     assert(SDLogger_AppendLine(&data));
+    assert(headers == 1 && !strcmp(last_name, "UNDATED.CSV"));
+    present = true;
     assert(!strcmp(output, "0,1234567890123,65535,-0.062500,0,0,0,0,0.000,0.000,0,0.000,0.000,0,0\n"));
     data.unix_ms = 1793404800000LL;
     assert(SDLogger_AppendLine(&data));
     assert(strstr(output, "1793404800000,1234567890123,"));
+    char previous[32];
+    strcpy(previous, last_name);
+    data.unix_ms += 3599999;
+    assert(SDLogger_AppendLine(&data));
+    assert(!strcmp(previous, last_name));
+    data.unix_ms++;
+    assert(SDLogger_AppendLine(&data));
+    assert(strcmp(previous, last_name));
+
     data.unix_ms = 0;
     data.temperature_micro_c = -10125000;
     assert(SDLogger_AppendLine(&data));

@@ -7,16 +7,25 @@
 #include <ff.h>
 #include <stdio.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <string.h>
 
 #include "storage.h"
 
 #define MOUNT_POINT "/SD:"
 #define MAX_PATH_LENGTH 128
+#define READ_AHEAD_BYTES 4096
 
 K_MUTEX_DEFINE(storage_lock);
 static FATFS fat_fs;
 static bool ready = false;
+/* Appends leave cached bytes intact. Refill when a read crosses the cached
+ * range so a previously cached tail does not hide newly appended bytes.
+ */
+static char read_ahead_name[MAX_PATH_LENGTH];
+static uint8_t read_ahead[READ_AHEAD_BYTES];
+static size_t read_ahead_offset;
+static size_t read_ahead_length;
 
 static struct fs_mount_t mp = {
     .type = FS_FATFS,
@@ -149,12 +158,43 @@ int Storage_Read(const char *name, size_t offset, void *data, size_t capacity)
     struct fs_file_t file;
     fs_file_t_init(&file);
     if (ready && make_path(name, path, sizeof(path))) {
+        if (capacity <= sizeof(read_ahead)) {
+            size_t relative = offset >= read_ahead_offset
+                                  ? offset - read_ahead_offset
+                                  : sizeof(read_ahead);
+
+            if (strcmp(path, read_ahead_name) == 0 &&
+                relative <= read_ahead_length &&
+                capacity <= read_ahead_length - relative) {
+                memcpy(data, read_ahead + relative, capacity);
+                k_mutex_unlock(&storage_lock);
+                return capacity;
+            }
+        }
+
         result = fs_open(&file, path, FS_O_READ);
         if (!result) {
             result = fs_seek(&file, offset, FS_SEEK_SET);
-            if (!result) result = fs_read(&file, data, capacity);
+            if (!result) {
+                if (capacity <= sizeof(read_ahead)) {
+                    read_ahead_length = 0;
+                    result = fs_read(&file, read_ahead, sizeof(read_ahead));
+                    if (result > 0) {
+                        read_ahead_offset = offset;
+                        read_ahead_length = result;
+                        strcpy(read_ahead_name, path);
+                        if ((size_t)result > capacity) result = capacity;
+                        memcpy(data, read_ahead, result);
+                    }
+                } else {
+                    result = fs_read(&file, data, capacity);
+                }
+            }
             int close_result = fs_close(&file);
-            if (close_result && result >= 0) result = close_result;
+            if (close_result && result >= 0) {
+                read_ahead_length = 0;
+                result = close_result;
+            }
         }
     }
     k_mutex_unlock(&storage_lock);

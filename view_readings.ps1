@@ -16,6 +16,13 @@ Set-Content -LiteralPath $logFile -Value ''
 Write-Host 'Reading PCB output over SWD. Keep the PCB powered. Press Ctrl+C to stop.'
 Write-Host 'Close other RTT/debug sessions if the connection fails. Samples may take 60 seconds.'
 $loggerArgs = @('-Device', 'nRF52840_xxAA', '-If', 'SWD', '-Speed', '4000', '-USB', $ProbeSerial, '-RTTChannel', '0', ('"' + $logFile + '"'))
+# Reflashing can leave an obsolete RTT signature in RAM. Use the current ELF.
+$nmExe = 'C:\ncs\toolchains\4f5b6ad6dd\opt\zephyr-sdk\gnu\arm-zephyr-eabi\bin\arm-zephyr-eabi-nm.exe'
+$elfFile = Join-Path $PSScriptRoot 'build_ble\renewable_node\zephyr\zephyr.elf'
+if ((Test-Path -LiteralPath $nmExe) -and (Test-Path -LiteralPath $elfFile)) {
+    $rttSymbol = & $nmExe $elfFile | Select-String '^([0-9a-fA-F]+)\s+\w\s+_SEGGER_RTT$' | Select-Object -First 1
+    if ($rttSymbol) { $loggerArgs = @('-RTTAddress', ('0x' + $rttSymbol.Matches[0].Groups[1].Value)) + $loggerArgs }
+}
 $loggerProcess = Start-Process -FilePath $loggerExe -ArgumentList $loggerArgs -WindowStyle Hidden -PassThru -RedirectStandardOutput $statusFile -RedirectStandardError $errorFile
 try {
     Start-Sleep -Seconds 2

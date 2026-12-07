@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <inttypes.h>
+#include <errno.h>
 #include <stdarg.h>
 
 /* All values are UTF-8 text, at most 20 bytes: works with the default ATT MTU. */
@@ -57,7 +58,7 @@ static ssize_t read_value(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 
 /* Clock and history use explicit, repeatable requests; reads never advance a cursor.
  * T<UTC milliseconds> synchronizes this boot. R<byte offset> snapshots up to 160
- * bytes from POWER.CSV. A single 0x01 means pending: repeat the read.
+ * bytes from the selected hourly file (legacy POWER.CSV until H<hour>). A single 0x01 means pending: repeat the read.
  * Empty data means EOF; ATT errors mean storage failure.
  */
 static int64_t clock_offset;
@@ -73,6 +74,7 @@ struct history_client {
 
     uint16_t length;
     size_t offset;
+    uint32_t hour;
 
     bool valid;
     bool busy;
@@ -105,6 +107,7 @@ static void history_thread(void *a, void *b, void *c)
             int selected = -1;
             size_t offset = 0;
             uint32_t generation = 0;
+            uint32_t hour = 0;
 
             k_spinlock_key_t key = k_spin_lock(&history_lock);
 
@@ -117,6 +120,7 @@ static void history_thread(void *a, void *b, void *c)
                     history_clients[i].pending = false;
 
                     offset = history_clients[i].offset;
+                    hour = history_clients[i].hour;
                     generation = history_clients[i].generation;
 
                     break;
@@ -129,12 +133,16 @@ static void history_thread(void *a, void *b, void *c)
                 break;
             }
 
+            char filename[16] = "POWER.CSV";
+            if (hour) snprintf(filename, sizeof(filename), "H%07u.CSV", hour);
             int count = Storage_Read(
-                "POWER.CSV",
+                filename,
                 offset,
                 chunk,
                 sizeof(chunk)
             );
+
+            if (hour && count == -ENOENT) count = 0; /* Hour with no records. */
 
             key = k_spin_lock(&history_lock);
 
@@ -287,6 +295,27 @@ static ssize_t write_history(struct bt_conn *conn,
         return len;
     }
 
+    /* Select a UTC epoch hour. R requests then address only that file.
+     * H0 restores the legacy POWER.CSV view for service tools. */
+    if (command[0] == 'H' && (value == 0 ||
+        (value >= 438288 && value <= 1139568))) {
+        k_spinlock_key_t key = k_spin_lock(&history_lock);
+        for (int i = 0; i < MAX_BLE_CONNECTIONS; i++) {
+            struct history_client *client = &history_clients[i];
+            if (client->conn != conn) continue;
+            if (client->busy) {
+                k_spin_unlock(&history_lock, key);
+                return BT_GATT_ERR(BT_ATT_ERR_PROCEDURE_IN_PROGRESS);
+            }
+            client->hour = (uint32_t)value;
+            client->valid = false;
+            k_spin_unlock(&history_lock, key);
+            return len;
+        }
+        k_spin_unlock(&history_lock, key);
+        return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
+    }
+
     /* History request */
 
     if (command[0] == 'R' && value <= INT32_MAX) {
@@ -422,6 +451,7 @@ static void connected(struct bt_conn *conn, uint8_t err)
     struct history_client *client = &history_clients[slot];
 
     client->conn = conn;
+    client->hour = 0;
     client->length = 0;
     client->offset = 0;
     client->valid = false;
