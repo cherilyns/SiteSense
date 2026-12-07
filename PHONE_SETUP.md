@@ -27,7 +27,7 @@ to view measurements after the mobile app is installed.
 Open PowerShell and run:
 
 ```powershell
-Set-Location 'C:\Users\cheri\nrf_projects\renewable_node'
+Set-Location 'C:\path\to\SiteSense'
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build_phone_demo.ps1 -Flash
 ```
 

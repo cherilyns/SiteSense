@@ -1,0 +1,3 @@
+# Keep upstream license wording and formatting intact.
+THIRD_PARTY_NOTICES.txt whitespace=-trailing-space,-blank-at-eof linguist-generated=true
+licenses/*.txt whitespace=-trailing-space,-blank-at-eof

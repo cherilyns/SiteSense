@@ -3,3 +3,14 @@ build*/
 .venv/
 __pycache__/
 *.log
+
+# Local credentials, signing material, and environment overrides.
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.jks
+*.keystore
+key.properties
+local.properties

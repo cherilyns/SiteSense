@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'controller.dart';
+import 'licenses.dart';
 import 'sample.dart';
 
 abstract final class AppColors {
@@ -25,7 +26,10 @@ abstract final class AppColors {
   static const grid = Color(0xffe5e4e0);
 }
 
-void main() => runApp(const SiteSenseApp());
+void main() {
+  registerSiteSenseLicenses();
+  runApp(const SiteSenseApp());
+}
 
 class SiteSenseApp extends StatelessWidget {
   const SiteSenseApp({super.key});
@@ -151,6 +155,15 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         appBar: AppBar(
           title: const Text('SiteSense'),
           actions: [
+            IconButton(
+              tooltip: 'Open-source licenses',
+              onPressed: () => showLicensePage(
+                context: context,
+                applicationName: 'SiteSense',
+                applicationVersion: '1.0.0',
+              ),
+              icon: const Icon(Icons.info_outline),
+            ),
             Builder(
               builder: (buttonContext) => IconButton(
                 tooltip: 'Export CSV',

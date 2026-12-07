@@ -1,14 +1,14 @@
 # SiteSense mobile dashboard
 
 Flutter source for iPhone and Android, using the custom Bluetooth service already
-in `../renewable_node/src/ble_sensors.c`. Update firmware and app together for voltage support.
+in `../src/ble_sensors.c`. Update firmware and app together for voltage support.
 
 ## 1. Try it on your Windows laptop now
 
 Open PowerShell and run:
 
 ```powershell
-cd C:\Users\cheri\nrf_projects\sitesense_mobile
+cd C:\path\to\SiteSense\sitesense_mobile
 powershell -NoProfile -ExecutionPolicy Bypass -File .\preview.ps1
 ```
 
@@ -20,12 +20,11 @@ never mixed with stored sensor readings. No Apple membership is needed to previe
 If Chrome is unavailable, run this instead and open its localhost URL in Edge:
 
 ```powershell
-..\.tools\flutter\bin\flutter.bat run -d web-server --web-hostname 127.0.0.1 --web-port 8765
+flutter run -d web-server --web-hostname 127.0.0.1 --web-port 8765
 ```
 
-The Flutter SDK was installed locally at `../.tools/flutter`. Your global PATH
-was not changed. On another computer install Flutter stable and use `flutter`
-in place of `..\.tools\flutter\bin\flutter.bat`.
+Install Flutter stable and add it to PATH before running these commands.
+The preview script can also use the optional local SDK at `../../.tools/flutter`.
 
 ## 2. What the app does
 
@@ -46,15 +45,18 @@ in place of `..\.tools\flutter\bin\flutter.bat`.
 
 The node logs immediately after startup, then every minute, even without the app.
 Live BLE measurements remain every 10 seconds. Update the firmware as well as the
-app: SD download requires characteristic 13 and the new `POWER.CSV` format.
+app: SD download requires characteristic 13 and matching hourly CSV files.
+See [HOURLY_HISTORY.md](../HOURLY_HISTORY.md) for migration and the protocol.
 Existing `WINDSPD.CSV` files are preserved but lack calendar timestamps and are
 excluded from date queries.
 
 Connecting synchronizes the node clock from the phone. Connect once after every
 node reboot; records logged before that synchronization are undated and excluded
 from date searches. The node keeps time while powered after synchronization.
-Downloads scan the whole SD history file and filter the requested range in the
-app, so large files can take time. Keep the app open during download. A failed
+Downloads read only the hourly files intersecting the selected range. Choose
+one hour, dates, or the last 24 hours. Progress and cancellation are available;
+each transfer operation times out after 10 seconds, with no overall deadline.
+Larger ranges still take more time and memory. Keep the app open during download. A failed
 download keeps the previous result; disconnecting clears downloaded history.
 
 Each exported CSV includes a device identifier and UTC recording time. Charts
@@ -127,10 +129,10 @@ Open this folder in VS Code. Main files:
 - `android/app/src/main/AndroidManifest.xml`: Android Bluetooth permissions.
 
 ```powershell
-..\.tools\flutter\bin\flutter.bat pub get
-..\.tools\flutter\bin\flutter.bat analyze
-..\.tools\flutter\bin\flutter.bat test
-..\.tools\flutter\bin\flutter.bat build web
+flutter pub get
+flutter analyze
+flutter test
+flutter build web
 ```
 
 The tests include phone-size layout, parsing, invalid values, CSV escaping,
@@ -141,4 +143,10 @@ compilation or prove Bluetooth behavior on hardware; cloud/device tests remain.
 Firmware detail: wind speed is notified AFTER sequence in the current C loop.
 The app therefore reads all fields and checks sequence AND uptime before and
 after each read batch instead of assuming notification arrival order is atomic.
-Changed batches are retried. No firmware changes were made.
+Changed batches are retried. Install matching firmware and app versions.
+
+## Licenses and prototype limits
+
+Tap the information icon in the dashboard for open-source licenses, including
+the bundled Roboto font. See [licensing](../LICENSING.md) and the root README
+for AI attribution, acknowledgements, privacy, and unauthenticated BLE limits.

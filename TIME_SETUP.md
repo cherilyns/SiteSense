@@ -11,7 +11,7 @@ needed to keep time during the rest of that boot. Reset or power loss clears it.
    The existing app automatically sends UTC milliseconds on connection.
 4. Check the serial log for `Clock synchronized from phone (UTC). Valid until reset.`
 5. You can disconnect the phone. Measurements continue to be appended to
-   `POWER.CSV` every 60 seconds. Each row's `unix_ms` is UTC milliseconds since
+   the current hourly CSV file every 60 seconds. Each row's `unix_ms` is UTC milliseconds since
    1970-01-01, captured at the start of that sampling cycle. `uptime_ms` remains
    elapsed milliseconds since boot. Connecting a phone also updates the time again.
 
@@ -21,7 +21,7 @@ history. A sample already started before synchronization also remains undated.
 
 FAT file modification times now use the same clock, with FAT's two-second
 resolution. Until synchronization they use 1980-01-01 to indicate unknown time.
-The next dated write updates POWER.CSV's modified time; old untouched files such
+The next dated write updates the current hourly file's modified time; old untouched files such
 as HISTORY.CSV keep their old dates. FAT timestamps store UTC without a timezone
 field, so Explorer's displayed time can differ from local time. CSV unix_ms is
 the authoritative measurement timestamp.
@@ -35,3 +35,5 @@ Hardware check: connect the app, wait for a new saved row, disconnect and wait f
 another row. Both should have advancing nonzero unix_ms. Reboot without connecting
 and verify new rows have zero; reconnect and verify subsequent rows have current
 time. The existing sampling and logging intervals are unchanged.
+
+See [HOURLY_HISTORY.md](HOURLY_HISTORY.md) for current hourly filenames; undated records go to UNDATED.CSV.

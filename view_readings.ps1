@@ -1,4 +1,4 @@
-param([string]$ProbeSerial = '1050243919')
+param([string]$ProbeSerial = $env:SITESENSE_PROBE_SERIAL)
 $ErrorActionPreference = 'Stop'
 $loggerExe = 'C:\Program Files\SEGGER\JLink_V984\JLinkRTTLogger.exe'
 $logFile = Join-Path $PSScriptRoot 'build_ble\readings-rtt.log'
@@ -15,7 +15,8 @@ if ($existingLogger) {
 Set-Content -LiteralPath $logFile -Value ''
 Write-Host 'Reading PCB output over SWD. Keep the PCB powered. Press Ctrl+C to stop.'
 Write-Host 'Close other RTT/debug sessions if the connection fails. Samples may take 60 seconds.'
-$loggerArgs = @('-Device', 'nRF52840_xxAA', '-If', 'SWD', '-Speed', '4000', '-USB', $ProbeSerial, '-RTTChannel', '0', ('"' + $logFile + '"'))
+$loggerArgs = @('-Device', 'nRF52840_xxAA', '-If', 'SWD', '-Speed', '4000', '-RTTChannel', '0', ('"' + $logFile + '"'))
+if ($ProbeSerial) { $loggerArgs = @('-USB', $ProbeSerial) + $loggerArgs }
 # Reflashing can leave an obsolete RTT signature in RAM. Use the current ELF.
 $nmExe = 'C:\ncs\toolchains\4f5b6ad6dd\opt\zephyr-sdk\gnu\arm-zephyr-eabi\bin\arm-zephyr-eabi-nm.exe'
 $elfFile = Join-Path $PSScriptRoot 'build_ble\renewable_node\zephyr\zephyr.elf'

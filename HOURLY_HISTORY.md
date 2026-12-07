@@ -23,7 +23,7 @@ transfer time and phone memory; hourly files do not make gigabytes instant.
    does not flash the node automatically. From this directory use
    `./build_phone_demo.ps1 -Flash` when ready to flash your connected board.
 2. Power down the node and copy the `H*.CSV` files from
-   `C:/Users/cheri/Downloads/POWER_hourly_test` to the SD card root. Copy
+   `C:/path/to/POWER_hourly_test` to the SD card root. Copy
    `UNDATED.CSV` too if you want to retain those records. Do not copy a containing
    folder. Retain your original POWER.CSV as a backup; hourly reads do not use it.
 3. Insert the card, power up, connect the phone, and choose a date/hour listed in
@@ -57,7 +57,7 @@ simulates explicit offset reads in 160-byte chunks, and parses all dated sample
 rows. It does not emulate radio timing or establish a physical BLE connection.
 
 ```powershell
-$env:HOURLY_TEST_DIR='C:/Users/cheri/Downloads/POWER_hourly_test'
+$env:HOURLY_TEST_DIR='C:/path/to/POWER_hourly_test'
 cd sitesense_mobile
 flutter test
 flutter analyze
