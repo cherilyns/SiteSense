@@ -1,13 +1,10 @@
 SiteSense third-party notices
 ============================
 
-Original project code has no general reuse license; see LICENSING.md.
-These notices do not change the licenses of third-party components.
-
-This inventory covers the 88 Dart/Flutter package entries in the local
-resolved package configuration, including test/build-only entries. A listed
-component is not necessarily included in a production binary. Native platform
-transitives and SDK modules must also be reviewed for each binary release.
+Copyright notices and license texts from the 88 Dart/Flutter packages in the
+resolved development configuration. This includes transitive dependencies and
+test/build tools, not just packages included in the installed app.
+See LICENSING.md for component descriptions and links to upstream licenses.
 
 Flutter application templates: see licenses/FLUTTER.txt.
 Zephyr: see licenses/ZEPHYR.txt.

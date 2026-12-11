@@ -145,8 +145,14 @@ The app therefore reads all fields and checks sequence AND uptime before and
 after each read batch instead of assuming notification arrival order is atomic.
 Changed batches are retried. Install matching firmware and app versions.
 
-## Licenses and prototype limits
+## Third-party licenses
 
-Tap the information icon in the dashboard for open-source licenses, including
-the bundled Roboto font. See [licensing](../LICENSING.md) and the root README
-for AI attribution, acknowledgements, privacy, and unauthenticated BLE limits.
+Tap the information icon in the dashboard to view package licenses and the
+bundled Roboto font notice. [Third-party software and licenses](../LICENSING.md)
+lists the dependencies, versions, and original license sources. Full notices
+are in [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt).
+
+Project acknowledgements and AI assistance are described in the
+[main README](../README.md#acknowledgements). The
+[security and privacy section](../README.md#prototype-security-and-privacy)
+describes the current BLE access limits and CSV sharing behavior.

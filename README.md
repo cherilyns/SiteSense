@@ -269,30 +269,25 @@ debugger serial number. Updating current files does not erase that history.
 
 ## Licensing
 
-Original project rights remain with the respective authors; no general reuse
-license has been granted. Third-party components keep their own licenses.
-See [LICENSING.md](LICENSING.md) and
-[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). In the phone app, tap the
-information icon for open-source licenses. The SiteSense icon is original
-project artwork rather than the Flutter logo.
-
-## AI assistance and publication
-
-OpenAI ChatGPT/Codex assisted with firmware and mobile-app code, debugging,
-documentation, and the SiteSense icon. The team is responsible for reviewing
-the work, understanding it, and testing the hardware. AI-generated output is
-not evidence that a feature has been validated.
-
-The [EECS 473 project policy](https://www.eecs.umich.edu/courses/eecs473/overview.html)
-permits project AI assistance when disclosed in the final report. It also
-limits AI tools to $30/month unless the instructor approves an exception.
-Before public release, confirm permission for
-any other contributors' work and any applicable sponsor restrictions.
+See [Third-party software and licenses](LICENSING.md) for the components used
+in SiteSense, their licenses, and links to the original sources. Full package
+notices are in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). In the phone
+app, tap the information icon to view the notices.
 
 ## Acknowledgements
 
 We thank Infineon, Dr. Mark Brehob, James Carl, and GSIs Alec Zettel,
 Frederick (Yihang) Yin, and Sam Desai for their support, guidance, and feedback.
-We also acknowledge the maintainers of Nordic nRF Connect SDK, Zephyr,
-Flutter, and the open-source libraries listed in the third-party notices.
-Acknowledgement does not imply endorsement or transfer of ownership.
+
+The firmware uses Nordic nRF Connect SDK, Zephyr, and ChaN's FatFs. The phone
+app uses Flutter and the packages listed in [LICENSING.md](LICENSING.md).
+We thank the developers and maintainers of these projects.
+
+SiteSense builds on the team's earlier `blinky`, `Temperature_sensor`, and
+`SD_card_nRF` projects for the irradiance, temperature, and SD-card interfaces.
+
+## AI assistance
+
+We used OpenAI ChatGPT/Codex to help develop and debug firmware and app code,
+write documentation, and create the SiteSense app icon. The team is responsible
+for reviewing the code and testing the device.
