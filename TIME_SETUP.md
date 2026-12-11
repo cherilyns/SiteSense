@@ -5,11 +5,11 @@ does not store a calendar date. This firmware gets UTC time from the phone once
 connected and advances it using Zephyr uptime afterward. No phone connection is
 needed to keep time during the rest of that boot. Reset or power loss clears it.
 
-1. Build and flash using `./build_phone_demo.ps1 -Flash` from this directory.
+1. Build and flash the intended board using [Build and installation](docs/BUILD.md).
 2. Make sure your phone's date and time are correct (automatic time is preferred).
 3. After each node startup, open the SiteSense app and connect to the node.
    The existing app automatically sends UTC milliseconds on connection.
-4. Check the serial log for `Clock synchronized from phone (UTC). Valid until reset.`
+4. Check the SEGGER RTT log for `Clock synchronized from phone (UTC). Valid until reset.`
 5. You can disconnect the phone. Measurements continue to be appended to
    the current hourly CSV file every 60 seconds. Each row's `unix_ms` is UTC milliseconds since
    1970-01-01, captured at the start of that sampling cycle. `uptime_ms` remains

@@ -1,0 +1,2 @@
+unix_ms,uptime_ms,solar_irradiance_wm2,temperature_c,solar_status,temperature_status,wind_pulses,wind_window_ms,wind_frequency_hz,wind_speed_m_s,wind_status,solar_voltage_v,battery_voltage_v,solar_voltage_status,battery_voltage_status
+0,1000,,,-5,-19,0,1000,0.000,0.000,0,0.000,6.500,0,0

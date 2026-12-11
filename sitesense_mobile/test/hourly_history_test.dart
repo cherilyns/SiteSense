@@ -78,11 +78,12 @@ void main() {
     },
   );
 
-  final directory = Platform.environment['HOURLY_TEST_DIR'];
+  final externalDirectory = Platform.environment['HOURLY_TEST_DIR'];
+  final directory = externalDirectory ?? 'test/fixtures/hourly';
   test(
-    'real partitioned CSV uses app reader and reproduces all dated samples',
+    'partitioned CSV uses app reader and reproduces all dated samples',
     () async {
-      final root = Directory(directory!);
+      final root = Directory(directory);
       final manifest = jsonDecode(
         File('${root.path}/manifest.json').readAsStringSync(),
       );
@@ -128,9 +129,14 @@ void main() {
         samples.length,
         manifest['total_records'] - manifest['undated_records'],
       );
+      if (externalDirectory == null) {
+        expect(samples.first.time, DateTime.utc(2026, 12, 3, 23, 58));
+        expect(samples.last.time, DateTime.utc(2026, 12, 4, 2, 2));
+        expect(samples.first.measurement(2), -0.0625);
+        expect(samples[1].measurement(3), isNull);
+        expect(samples[2].measurement(2), isNull);
+        expect(samples.last.measurement(15), 6.5);
+      }
     },
-    skip: directory == null
-        ? 'Set HOURLY_TEST_DIR to the partitioned sample folder'
-        : false,
   );
 }

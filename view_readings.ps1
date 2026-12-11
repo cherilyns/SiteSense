@@ -1,10 +1,33 @@
-param([string]$ProbeSerial = $env:SITESENSE_PROBE_SERIAL)
+param(
+    [string]$ProbeSerial = $env:SITESENSE_PROBE_SERIAL,
+    [string]$LoggerPath = $env:SITESENSE_RTT_LOGGER,
+    [string]$ToolchainRoot = $env:SITESENSE_TOOLCHAIN_ROOT,
+    [string]$BuildDirectory = (Join-Path $PSScriptRoot 'build_ble')
+)
 $ErrorActionPreference = 'Stop'
-$loggerExe = 'C:\Program Files\SEGGER\JLink_V984\JLinkRTTLogger.exe'
-$logFile = Join-Path $PSScriptRoot 'build_ble\readings-rtt.log'
-$statusFile = Join-Path $PSScriptRoot 'build_ble\readings-rtt-status.log'
-$errorFile = Join-Path $PSScriptRoot 'build_ble\readings-rtt-errors.log'
-if (!(Test-Path -LiteralPath $loggerExe)) { throw "Missing RTT logger: $loggerExe" }
+if (!$LoggerPath) {
+    $loggerCommand = Get-Command JLinkRTTLogger.exe -ErrorAction SilentlyContinue
+    if ($loggerCommand) { $LoggerPath = $loggerCommand.Source }
+}
+if (!$LoggerPath -and $env:ProgramFiles) {
+    $seggerDirectory = Join-Path $env:ProgramFiles 'SEGGER'
+    if (Test-Path -LiteralPath $seggerDirectory -PathType Container) {
+        $loggerCandidate = Get-ChildItem -LiteralPath $seggerDirectory -Directory -Filter 'JLink*' |
+            ForEach-Object { Join-Path $_.FullName 'JLinkRTTLogger.exe' } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+            Sort-Object { (Get-Item -LiteralPath $_).LastWriteTime } -Descending |
+            Select-Object -First 1
+        if ($loggerCandidate) { $LoggerPath = $loggerCandidate }
+    }
+}
+if (!$LoggerPath -or !(Test-Path -LiteralPath $LoggerPath -PathType Leaf)) {
+    throw 'Install SEGGER J-Link and add JLinkRTTLogger.exe to PATH, or pass -LoggerPath. See docs/HARDWARE.md.'
+}
+$loggerExe = $LoggerPath
+New-Item -ItemType Directory -Path $BuildDirectory -Force | Out-Null
+$logFile = Join-Path $BuildDirectory 'readings-rtt.log'
+$statusFile = Join-Path $BuildDirectory 'readings-rtt-status.log'
+$errorFile = Join-Path $BuildDirectory 'readings-rtt-errors.log'
 $existingLogger = Get-CimInstance Win32_Process -Filter "Name='JLinkRTTLogger.exe'" |
     Where-Object { $_.CommandLine -like ('*' + $logFile + '*') }
 if ($existingLogger) {
@@ -18,9 +41,12 @@ Write-Host 'Close other RTT/debug sessions if the connection fails. Samples may 
 $loggerArgs = @('-Device', 'nRF52840_xxAA', '-If', 'SWD', '-Speed', '4000', '-RTTChannel', '0', ('"' + $logFile + '"'))
 if ($ProbeSerial) { $loggerArgs = @('-USB', $ProbeSerial) + $loggerArgs }
 # Reflashing can leave an obsolete RTT signature in RAM. Use the current ELF.
-$nmExe = 'C:\ncs\toolchains\4f5b6ad6dd\opt\zephyr-sdk\gnu\arm-zephyr-eabi\bin\arm-zephyr-eabi-nm.exe'
-$elfFile = Join-Path $PSScriptRoot 'build_ble\renewable_node\zephyr\zephyr.elf'
-if ((Test-Path -LiteralPath $nmExe) -and (Test-Path -LiteralPath $elfFile)) {
+$nmCommand = Get-Command arm-zephyr-eabi-nm -ErrorAction SilentlyContinue
+$nmExe = if ($nmCommand) { $nmCommand.Source } elseif ($ToolchainRoot) {
+    Join-Path $ToolchainRoot 'opt/zephyr-sdk/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-nm.exe'
+} else { $null }
+$elfFile = Join-Path $BuildDirectory 'renewable_node/zephyr/zephyr.elf'
+if ($nmExe -and (Test-Path -LiteralPath $nmExe) -and (Test-Path -LiteralPath $elfFile)) {
     $rttSymbol = & $nmExe $elfFile | Select-String '^([0-9a-fA-F]+)\s+\w\s+_SEGGER_RTT$' | Select-Object -First 1
     if ($rttSymbol) { $loggerArgs = @('-RTTAddress', ('0x' + $rttSymbol.Matches[0].Groups[1].Value)) + $loggerArgs }
 }
