@@ -1,0 +1,10 @@
+{
+  "eecs473_project.kicad_pro": "92f5cae8e3a734624390673c419dbfceba05477359dae4aec3df3bf82fa23ac5",
+  "eecs473_project.kicad_pcb": "93e85327bf3413b2c70225b905905a78f466d91b324df53cbfb9faa58babca23",
+  "eecs473_project.kicad_sch": "cac11adf1c7c7402d9172c4862f3e7beb65fde75025ee74d69aac6c52fa017ee",
+  "Sensors.kicad_sch": "d2900f5e9742c31d581a32a120d4e3e43a4d6077d68e8a0c526a32f9c9fd8016",
+  "Solar_Irradiance_Sensor.kicad_sch": "8bc3f6071f56e1cdd1d898371d54239e4db601ee15d42bbb8220ab9ec4b7fa7f",
+  "Processor.kicad_sch": "9351f53dfd1ba4bdaf38d31099efdaa34f80bb89df9493320b5ebaa4ffd73967",
+  "PowerSupply.kicad_sch": "8f75b70c71ee1b7c56504903255edf4dd6b442693704a4bb2e22e8b231966eb7",
+  "SD_Card.kicad_sch": "5a4f9841b0e1473b11128d5fd4ce964f918396af1ff9b0e32280741ef29030bf"
+}

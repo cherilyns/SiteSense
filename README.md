@@ -20,6 +20,8 @@ depend on the final assembly and test conditions.
 
 ## Start here
 
+- [Final KiCad project (revision 7)](hardware/kicad/ver7/README.md)
+
 - [DK-to-PCB programming connections](#flash-the-ver7-pcb-through-the-dk)
 - [Hourly SD files and history downloads](HOURLY_HISTORY.md)
 - [Phone app setup](sitesense_mobile/README.md)

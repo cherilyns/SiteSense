@@ -1,0 +1,2 @@
+# Preserve native KiCad file bytes and source hashes across platforms.
+*.kicad_* -text whitespace=cr-at-eol
